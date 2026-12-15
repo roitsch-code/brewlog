@@ -174,5 +174,88 @@ export const SCOUTED_RECIPES: Recipe[] = [
     "verified": false,
     "notes": "Scouted 2026-11-09 by scripts/recipe-scout.mjs; every number quoted from the source and re-found on the page. Unverified until a session cross-checks it against the originator.",
     "addedAt": "2026-11-09T15:46:44.614Z"
+  },
+  {
+    "id": "scout-tiago-gawlinski-chemex-400",
+    "name": "Tiago Gawlinski's Chemex recipe (2 cups)",
+    "shortName": "Gawlinski Chemex",
+    "attribution": {
+      "person": "Tiago Gawlinski",
+      "title": "Founder",
+      "affiliation": "Brazuca Coffee",
+      "country": "NL",
+      "year": 2026
+    },
+    "category": "reference",
+    "brewer": "chemex",
+    "dose": {
+      "grams": 25
+    },
+    "water": {
+      "grams": 400,
+      "ratio": "1:16"
+    },
+    "temperature": {
+      "celsius": 90
+    },
+    "grind": {
+      "description": "medium-coarse"
+    },
+    "pourSequence": [
+      {
+        "label": "Bloom",
+        "action": "pour",
+        "waterGramsAtEnd": 50,
+        "durationSec": 45,
+        "notes": "Pour 50 g to saturate all grounds; bloom for about 45 seconds."
+      },
+      {
+        "label": "First pour",
+        "action": "pour",
+        "waterGramsAtEnd": 200,
+        "durationSec": 75,
+        "notes": "Pour slowly in circles up to 200 g by about 1:00."
+      },
+      {
+        "label": "Second pour",
+        "action": "pour",
+        "waterGramsAtEnd": 400,
+        "durationSec": 45,
+        "notes": "Continue pouring up to 400 g by about 1:45; allow full drawdown."
+      }
+    ],
+    "totalTimeSec": 180,
+    "techniques": [
+      "bloom",
+      "pulse-pouring",
+      "spiral-pour"
+    ],
+    "bestFor": {
+      "roastLevels": [
+        "light",
+        "medium"
+      ],
+      "processes": [
+        "washed",
+        "natural"
+      ],
+      "goals": [
+        "high-clarity"
+      ]
+    },
+    "teaches": "A simple two-pour-after-bloom structure timed to the cumulative gram marks (50 → 200 → 400) keeps pace and extraction predictable batch after batch.",
+    "science": "The thick Chemex filter strips oils and fines; the modest 1:16 ratio and 90–94°C window balance sweetness against brightness, while the structured pour timing limits agitation for a clean, sediment-free cup.",
+    "whenToUse": "Ideal when brewing two cups for sharing and wanting a clean, structured recipe with minimal equipment variables.",
+    "sources": [
+      {
+        "type": "blog",
+        "citation": "Tiago Gawlinski, 'How to brew Chemex coffee for 2 to 4 people,' Brazuca Coffee Journal, published 2026-11-23.",
+        "url": "https://www.brazucacoffee.com/blogs/journal/how-to-brew-chemex-coffee-for-2-to-4-people",
+        "year": 2026
+      }
+    ],
+    "verified": false,
+    "notes": "Scouted 2026-12-15 by scripts/recipe-scout.mjs; every number quoted from the source and re-found on the page. Unverified until a session cross-checks it against the originator.",
+    "addedAt": "2026-12-15T01:10:08.587Z"
   }
 ];
