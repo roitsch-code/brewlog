@@ -29,6 +29,9 @@ import { analyzeFlow, type FlowCurvePoint } from "@/lib/brew/flowAnalysis";
 import { foldLiveMass, LIVE_MASS_START, type LiveMassState } from "@/lib/brew/liveMass";
 import { isDripAssistMethod } from "@/lib/utils/dripAssist";
 
+/** Whole-brew curve cap: ~12.5 min at 2 Hz (see pushSample). */
+const CURVE_CAP_POINTS = 1500;
+
 /**
  * Light System fork of /components/flow/StepBrew.tsx (the Dark original is gone).
  *
@@ -142,10 +145,12 @@ export default function LightStepBrew() {
     if (brewStartMsRef.current > 0 && atMs - lastCurveMsRef.current >= 500) {
       lastCurveMsRef.current = atMs;
       const tSec = (atMs - brewStartMsRef.current) / 1000;
-      if (tSec >= 0) {
-        const curve = fullCurveRef.current;
-        curve.push({ tSec, grams: net });
-        if (curve.length > 600) curve.shift(); // safety cap (~5 min @ 2 Hz)
+      // Safety cap ~12.5 min @ 2 Hz. Past it the TAIL is dropped, never the
+      // start: the old 600-point cap shifted the bloom out of every brew over
+      // 5 min (2026-12-15 Little Orange, 6:20: the stored curve began at 66 s,
+      // final 342 g of 450, "+73 g over-pour").
+      if (tSec >= 0 && fullCurveRef.current.length < CURVE_CAP_POINTS) {
+        fullCurveRef.current.push({ tSec, grams: net });
       }
     }
   }, []);

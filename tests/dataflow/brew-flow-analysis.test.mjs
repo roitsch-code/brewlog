@@ -369,3 +369,58 @@ test("per-pour intended duration honours the recipe's AUTHORED pour time (Kasuya
   // to the house rate: 120g over 30s = 4 g/s is plausible, so it stays 30.
   assert.equal(a.perPour[3].intendedPourSec, 30);
 });
+
+// The owner's 2026-12-19 V60 (Fried Hats Fredy Orantes), rebuilt from its real
+// stored curve (recommend-logs, 2026-12-19): five pours of ~90 g, the V60
+// LIFTED for the bloom swirl and the final settle swirl, set down in two moves
+// (dripper lands with the hand still carrying ~20 g, then the hand lets go).
+// The half-set-down sample was taken as the return and the release folded as a
+// mass event: −22 g at each swirl, every target read one pour late → "+70 g
+// over-pour", "Pour 3 hit 270g 32s late", "2 g/s". He poured none of that.
+test("a V60 lifted for a swirl and set down in two moves loses no water (owner, 2026-12-19)", () => {
+  const plan = buildBrewTimeline(
+    {
+      doseGrams: 28, waterGrams: 450, waterTempC: 93, grindSize: "medium", targetTimeSec: 276,
+      pourSteps: [
+        { label: "Bloom", action: "bloom", waterGramsAtEnd: 90, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 2", action: "pour", waterGramsAtEnd: 180, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 3", action: "pour", waterGramsAtEnd: 270, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 4", action: "pour", waterGramsAtEnd: 360, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Final pour", action: "pour", waterGramsAtEnd: 450, durationSec: 20 },
+      ],
+    },
+    ROAST,
+    NOW,
+  );
+  const level = (t) => {
+    const pours = [[0, 20, 0, 90], [45, 65, 90, 180], [90, 110, 180, 270], [135, 155, 270, 360], [180, 200, 360, 450]];
+    let g = 0;
+    for (const [a, b, from, to] of pours) {
+      if (t >= b) g = to;
+      else if (t > a) g = from + ((t - a) / (b - a)) * (to - from);
+    }
+    return g;
+  };
+  const lift = (t, at) => {
+    // lifted 0.5–4.5 s after `at` (jittering −310 g), half set down at +4.5 s
+    // (hand still carrying 22 g), released at +5 s.
+    const d = t - at;
+    if (d >= 0.5 && d < 4.5) return -310 + (Math.round(t * 2) % 2 ? 4 : -4);
+    if (d >= 4.5 && d < 5) return -22;
+    return 0;
+  };
+  const curve = [];
+  for (let t = 0; t <= 278; t += 0.5) curve.push({ tSec: t, grams: level(t) + lift(t, 22) + lift(t, 205) });
+
+  const a = analyzeFlow(plan, curve, 278);
+  assert.equal(a.finalGrams, 450);
+  assert.ok(a.overPourG != null && a.overPourG <= 2, `phantom over-pour: +${a.overPourG}g`);
+  for (const p of a.perPour) {
+    assert.ok(p.actualSec != null && Math.abs(p.errorSec) <= 3, `${p.label} read ${p.errorSec}s off`);
+  }
+  assert.ok(a.avgPourRateGPS >= 4, `hand pace read ${a.avgPourRateGPS} g/s (he poured 4.5)`);
+});

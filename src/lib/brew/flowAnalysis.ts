@@ -138,14 +138,30 @@ export function isNonPourJump(deltaGrams: number, dtSec: number): boolean {
  * the brewer: the reading leaves the trend and comes BACK. Setting a carafe
  * down does not come back.
  *
- * This has to be a WINDOW, not a single sample. The stored curve is ~2 Hz and
+ * This has to be a WINDOW, not a single sample (20 s since 2026-12-19: the
+ * planned "settle swirl" alone is 10 s). The stored curve is ~2 Hz and
  * the earlier version only forgave a spike whose very next sample returned to
  * trend — so anything lasting longer than half a second (which is every real
  * swirl) defeated it, got folded into the baseline as a "mass event", and
  * dragged the rest of the curve with it. That is the "touching the scale still
  * reacts violently" report.
  */
-const TRANSIENT_RETURN_SEC = 8;
+const TRANSIENT_RETURN_SEC = 20;
+
+/** How long the reading must behave like water (no impossible jump, no drop
+ *  beyond RISE_G between samples) after a candidate return for it to count —
+ *  a hand still letting go of the brewer fails this, a pour in progress passes. */
+const RETURN_SETTLE_SEC = 1.5;
+
+function settledAfter(curve: FlowCurvePoint[], j: number): boolean {
+  for (let k = j + 1; k < curve.length; k++) {
+    const dt = curve[k].tSec - curve[k - 1].tSec;
+    if (curve[k].tSec - curve[j].tSec > RETURN_SETTLE_SEC) break;
+    const d = curve[k].grams - curve[k - 1].grams;
+    if (isNonPourJump(d, dt) || d < -RISE_G) return false;
+  }
+  return true;
+}
 
 /**
  * How much of the disturbance must be gone before it counts as "returned".
@@ -190,13 +206,23 @@ export function rejectNonPourJumps(curve: FlowCurvePoint[]): FlowCurvePoint[] {
       continue;
     }
 
-    // Look ahead for a return to the pre-disturbance trend.
+    // Look ahead for a return to the pre-disturbance trend — a return the
+    // reading then STAYS at. A V60 lifted for a swirl is set down in two
+    // moves: the dripper lands while the hand still carries ~20 g, then the
+    // hand lets go. Taking the half-set-down sample as the return and folding
+    // the release as a "mass event" lost 22 g at each swirl of the owner's
+    // 2026-12-19 brew (real curve, recommend-logs): every target then read one
+    // pour late, "+70 g over-pour", "32 s late", "2 g/s".
     let returnIdx = -1;
     for (let j = i + 1; j < curve.length; j++) {
       const ahead = curve[j].tSec - prev.tSec;
       if (ahead > TRANSIENT_RETURN_SEC) break;
       const residual = curve[j].grams - offset - prev.grams;
-      if (plausiblePour(residual, ahead) && Math.abs(residual) < Math.abs(delta) * TRANSIENT_DECAY) {
+      if (
+        plausiblePour(residual, ahead) &&
+        Math.abs(residual) < Math.abs(delta) * TRANSIENT_DECAY &&
+        settledAfter(curve, j)
+      ) {
         returnIdx = j;
         break;
       }
