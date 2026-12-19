@@ -13,7 +13,7 @@
  * Pure: types + pure helpers only, so a test can bundle it without the DB.
  */
 import type { Session } from "@/lib/types/session";
-import { EVEN_POUR_CV, UNEVEN_POUR_CV, OVERSHOOT_REPORT_G } from "@/lib/brew/flowAnalysis";
+import { EVEN_POUR_CV, UNEVEN_POUR_CV } from "@/lib/brew/flowAnalysis";
 import { brewMethodKey } from "@/lib/utils/brewMethodKey";
 import { resolveBrewedRecipe } from "@/lib/utils/resolveRecipe";
 
@@ -101,18 +101,6 @@ export function formatTechniqueSummary(sessions: Session[]): string {
       pour.push(
         `Hand pour rate (grams ÷ pouring seconds, rests excluded): median ${median(rates).toFixed(1)} g/s, ` +
           `range ${Math.min(...rates).toFixed(1)}–${Math.max(...rates).toFixed(1)} g/s over ${rates.length} brews.`,
-      );
-    }
-    // overPourG only: the legacy overshootG measured running ahead of the
-    // clock, not water past a target, and is not evidence of anything.
-    const over = measured.filter((s) => (s.brew!.flowAnalysis!.overPourG ?? 0) > OVERSHOOT_REPORT_G);
-    if (over.length > 0) {
-      const rest = measured.filter((s) => !over.includes(s));
-      pour.push(
-        `Poured more than ${OVERSHOOT_REPORT_G} g past a pour target in ${over.length} of ${measured.length} measured brews` +
-          (rest.length >= 2
-            ? ` (those average ${star(avg(over.map((s) => s.result!.rating)))}, the rest ${star(avg(rest.map((s) => s.result!.rating)))}).`
-            : "."),
       );
     }
     const graded = measured.map((s) => s.brew!.flowAnalysis!.derivedFlow).filter(Boolean);
