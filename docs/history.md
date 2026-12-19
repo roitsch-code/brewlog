@@ -8,6 +8,12 @@
 
 ### ✅ Done
 
+#### 2026-12-19 — Over-pour turned off
+- **Reported (owner, screenshot, Fried Hats Fredy Orantes on V60, 4:38 / 4:36, 2 g/s, steady, "Pour 3 hit 270g 32s late"):** the Pour analysis card showed "Over-pour +70g" (amber). "There was absolutely no over-pour. This is killing me. If you cannot fix it, turn it off." Second false report of this metric after 2026-10-29.
+- **Cause (reproduced on a synthetic 2 Hz curve, not on his curve — the production row is unreachable from a session):** `overPourG` took the first ≥3 s flat window between reaching a target and reaching the NEXT target. When the hand carries on from one pour into the next without a rest (likely when running behind the clock), the first pause inside the next pour is read as "settled": pour 2 to 180 g, straight on to 250 g, a pause → "+70 g". From the weight curve alone that pattern is indistinguishable from a real over-pour, so no threshold fixes it.
+- **Shipped (owner's "turn it off"):** `overPourG` is no longer computed or written; the Over-pour tile is gone from the Summary card; `formatMeasuredPour` (coach + /recommend history) and `techniqueSummary` (general coach) no longer read it, so the +70 g and every older stored value stop reaching a prompt. The field stays on the type for old rows. Tests: the repro curve pins "never written"; the prompt tests pin that a stored value never reaches the text.
+- **NOT verified:** the phone — the next scale brew's Summary card should show Total / Flow / Avg pour / Stream only.
+
 #### 2026-11-15 — The AeroPress past 230 ml serves only a concentrate recipe written for that cup
 - **Reported (owner):** "you cannot scale an aeropress recipe to whatever you want. The capacity is limited to 250 ml max. But we made it 230 ml - that is good. There are a few recipes in our collection, where you make an bypass, but if there is no dedicated recipe you cannot hallucinate a recipe up to 350 or 450 ml. … In small dimensions you can scale, but not like this."
 - **Cause:** #660 kept only concentrate + bypass recipes on the AeroPress entry above the chamber, but ANY of them, at ANY amount: Adler's 90 g concentrate "to 8 oz" stood on a 450 g menu, and the reach line plus the system prompt's YOUR BREWERS block told the model "the AeroPress above its limit brews a concentrate and adds bypass water in the cup" — an invitation to size a small concentrate up to the cup. No guard checked the candidate against the menu.
