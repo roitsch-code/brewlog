@@ -521,3 +521,45 @@ jobs:
 
             section "Done"
           REMOTE
+
+      # Third SSH step (2026-12-19): the stored Acaia curve of the newest scale
+      # brews — per-pour reach, the timeline snapshot and the downsampled
+      # samples (t s : g), so the pour analysis is checked against a REAL curve.
+      # Weights and seconds only.
+      - name: Latest scale curves (read-only SQL)
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+              ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash <<'REMOTE'
+            set -uo pipefail
+            cd ${{ secrets.DEPLOY_PATH }} || exit 1
+            section() { printf '\n========== %s ==========\n' "$1"; }
+            section "LATEST SCALE CURVES — header + per-pour + timeline"
+            docker compose exec -T postgres psql -U brewlog -d brewlog -P pager=off -A -F '|' -c "
+              WITH r AS (
+                SELECT id, created_at, coffee->>'name' AS coffee, brew
+                FROM sessions
+                WHERE jsonb_array_length(COALESCE(brew->'flowAnalysis'->'samples','[]'::jsonb)) > 0
+                ORDER BY created_at_ms DESC LIMIT 3)
+              SELECT 'H', left(id,8), created_at, left(coffee,30), brew->>'methodUsed',
+                     brew->'flowAnalysis'->>'overPourG', brew->'flowAnalysis'->>'totalTimeSec',
+                     brew->'flowAnalysis'->>'finalGrams', NULL, NULL FROM r
+              UNION ALL
+              SELECT 'P', left(id,8), NULL, p->>'label', p->>'targetGrams', p->>'targetSec',
+                     p->>'actualSec', p->>'pourStartSec', p->>'pourSec', p->>'errorSec'
+                FROM r, jsonb_array_elements(COALESCE(brew->'flowAnalysis'->'perPour','[]'::jsonb)) p
+              UNION ALL
+              SELECT 'T', left(id,8), NULL, st->>'label', st->>'action', st->>'startSec',
+                     st->>'pourSec', st->>'restSec', st->>'gramsAtEnd', NULL
+                FROM r, jsonb_array_elements(COALESCE(brew->'timeline'->'steps','[]'::jsonb)) st
+              ORDER BY 2, 1;" </dev/null | cut -c1-200 || echo "psql query failed"
+            section "LATEST SCALE CURVES — samples (id|t|g)"
+            docker compose exec -T postgres psql -U brewlog -d brewlog -P pager=off -A -F '|' -c "
+              WITH r AS (
+                SELECT id, brew FROM sessions
+                WHERE jsonb_array_length(COALESCE(brew->'flowAnalysis'->'samples','[]'::jsonb)) > 0
+                ORDER BY created_at_ms DESC LIMIT 3)
+              SELECT left(id,8), round((s->>'tSec')::numeric,1), round((s->>'grams')::numeric,1)
+                FROM r, jsonb_array_elements(brew->'flowAnalysis'->'samples') WITH ORDINALITY AS x(s, i)
+              ORDER BY 1, i;" </dev/null | cut -c1-80 || echo "psql query failed"
+            section "Done (curves)"
+          REMOTE

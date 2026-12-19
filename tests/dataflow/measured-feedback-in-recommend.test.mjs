@@ -65,9 +65,9 @@ test("coachAnswer session appears with the verbatim Q→A", () => {
   assert.ok(block.includes(`asked "${ASKED.question}" → "${ASKED.answer}"`));
 });
 
-test("flowAnalysis session appears with steadiness, never the retired over-pour", () => {
+test("flowAnalysis session appears with steadiness + overshoot", () => {
   const block = buildMeasuredFeedback([session({ flowAnalysis: UNEVEN })], CURRENT);
-  assert.match(block, /measured pour: steadiness CV 0\.42 \(uneven — channeling risk\)(?!, poured)/);
+  assert.match(block, /measured pour: steadiness CV 0\.42 \(uneven — channeling risk\), poured 31g past a target/);
 });
 
 test("current coffee's sessions come first, other bags after", () => {

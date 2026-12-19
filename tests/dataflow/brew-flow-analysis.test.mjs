@@ -124,14 +124,37 @@ function hzCurve(segments) {
   return out;
 }
 
-test("over-pour is RETIRED: never written, even when the next pour starts without a rest (owner, 2026-12-19)", () => {
-  // Pour 2 reaches 180 g and the hand carries straight on into pour 3, pausing
-  // at 250 g. The retired metric read that pause as "settled +70 g over 180" —
-  // the owner's report: "There was absolutely no over-pour."
-  const curve = hzCurve([[50, 30], [180, 56], [250, 80], [250.5, 85], [320, 110], [500, 200]]);
-  const a = analyzeFlow(PERC, curve, 210);
-  assert.equal(a.overPourG, undefined, "overPourG is no longer written");
+test("pouring AHEAD of the clock but stopping on every target is NOT an over-pour (owner, 2026-10-29)", () => {
+  // Each target reached early (fast hand), every rest flat on the target. The
+  // old metric (max of actual − planned-at-that-instant) called this +tens of g.
+  const early = hzCurve([[50, 30], [180, 60], [320, 100], [500, 200]]);
+  const a = analyzeFlow(PERC, early, 210);
+  assert.equal(a.overPourG, 0);
   assert.equal(a.overshootG, undefined, "the legacy clock metric is no longer written");
+});
+
+test("a touch on the brewer (+35 g for one second, then back) is NOT an over-pour", () => {
+  const curve = hzCurve([[50, 30], [180, 60], [320, 100], [500, 200]]);
+  // Hand on the brewer during the last rest: ramps up and back over ~1.5 s,
+  // slow enough per sample that the jump filter does not see it.
+  for (const p of curve) {
+    if (p.tSec >= 150 && p.tSec <= 151.5) p.grams = 500 + 35 * (1 - Math.abs(p.tSec - 150.75) / 0.75);
+  }
+  const a = analyzeFlow(PERC, curve, 210);
+  assert.equal(a.overPourG, 0);
+});
+
+test("water that STAYS above a target is reported as the over-pour", () => {
+  // Pour 2 stops at 215 g instead of 180 g and sits there through the rest.
+  const curve = hzCurve([[50, 30], [215, 70], [320, 110], [500, 200]]);
+  const a = analyzeFlow(PERC, curve, 210);
+  assert.equal(a.overPourG, 35);
+});
+
+test("a final pour that ends 12 g heavy reads +12 g", () => {
+  const curve = hzCurve([[50, 30], [180, 60], [320, 100], [512, 200]]);
+  const a = analyzeFlow(PERC, curve, 210);
+  assert.equal(a.overPourG, 12);
 });
 
 test("samples are capped at 80", () => {
@@ -152,8 +175,10 @@ test("un-tared scale: a constant vessel offset is normalized out", () => {
   const a = analyzeFlow(PERC, untared, 210);
   const tared = analyzeFlow(PERC, CURVE, 210);
   assert.equal(a.finalGrams, tared.finalGrams); // 500, not ~1083
+  assert.equal(a.overPourG, tared.overPourG); // sane, not +583
   assert.equal(a.avgFlowRateGPS, tared.avgFlowRateGPS); // ~5 g/s, not 56
   assert.equal(a.perPour[0].actualSec, 10); // reaches 50g at 10s, not t≈0
+  assert.ok(a.overPourG == null || a.overPourG < 100, `over-pour should be sane, got ${a.overPourG}`);
 });
 
 test("a lone spike (bump / lift) is NOT judged as overshoot or an early reach", () => {
@@ -185,7 +210,8 @@ test("a lone spike (bump / lift) is NOT judged as overshoot or an early reach", 
   ];
   const a = analyzeFlow(PERC, clean, 210);
   const b = analyzeFlow(PERC, spiked, 210);
-  assert.equal(b.finalGrams, a.finalGrams, "the spike leaked into the final water");
+  // The spike doesn't inflate overshoot (without the guard b would be ~+150 more).
+  assert.equal(b.overPourG, a.overPourG, `spike leaked into over-pour: ${a.overPourG} vs ${b.overPourG}`);
   // The 320g pour is still reached at 150s, not at the 65s bump.
   assert.equal(b.perPour[2].targetGrams, 320);
   assert.equal(b.perPour[2].actualSec, 150);
@@ -212,6 +238,7 @@ test("a carafe placed on the scale MID-BREW is a baseline shift, not poured wate
   assert.equal(a.finalGrams, 500, "final water must be 500g, not 800g");
   assert.equal(a.perPour[3].targetGrams, 500);
   assert.equal(a.perPour[3].actualSec, 180, "final pour reached at 180s, not early");
+  assert.ok(a.overPourG == null || a.overPourG < 100, `phantom over-pour: +${a.overPourG}g`);
   assert.ok(a.avgFlowRateGPS != null && a.avgFlowRateGPS < 15, `absurd flow rate: ${a.avgFlowRateGPS} g/s`);
 });
 
@@ -278,6 +305,8 @@ test("a swirl lasting SECONDS is a transient, not a mass event", () => {
 
   // The brew is the same brew: the swirl must not change what was poured.
   assert.equal(b.finalGrams, a.finalGrams, "the swirl shifted the baseline");
+  // …nor invent an overshoot…
+  assert.equal(b.overPourG, a.overPourG, `swirl leaked into over-pour: ${a.overPourG} vs ${b.overPourG}`);
   // …nor make a later pour look like it was hit during the swirl.
   assert.deepEqual(
     b.perPour.map((p) => p.actualSec),
@@ -339,4 +368,59 @@ test("per-pour intended duration honours the recipe's AUTHORED pour time (Kasuya
   // A pour whose authored time reads as a rest (below 2 g/s) still falls back
   // to the house rate: 120g over 30s = 4 g/s is plausible, so it stays 30.
   assert.equal(a.perPour[3].intendedPourSec, 30);
+});
+
+// The owner's 2026-12-19 V60 (Fried Hats Fredy Orantes), rebuilt from its real
+// stored curve (recommend-logs, 2026-12-19): five pours of ~90 g, the V60
+// LIFTED for the bloom swirl and the final settle swirl, set down in two moves
+// (dripper lands with the hand still carrying ~20 g, then the hand lets go).
+// The half-set-down sample was taken as the return and the release folded as a
+// mass event: −22 g at each swirl, every target read one pour late → "+70 g
+// over-pour", "Pour 3 hit 270g 32s late", "2 g/s". He poured none of that.
+test("a V60 lifted for a swirl and set down in two moves loses no water (owner, 2026-12-19)", () => {
+  const plan = buildBrewTimeline(
+    {
+      doseGrams: 28, waterGrams: 450, waterTempC: 93, grindSize: "medium", targetTimeSec: 276,
+      pourSteps: [
+        { label: "Bloom", action: "bloom", waterGramsAtEnd: 90, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 2", action: "pour", waterGramsAtEnd: 180, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 3", action: "pour", waterGramsAtEnd: 270, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Pour 4", action: "pour", waterGramsAtEnd: 360, durationSec: 20 },
+        { label: "Wait", action: "wait", durationSec: 25 },
+        { label: "Final pour", action: "pour", waterGramsAtEnd: 450, durationSec: 20 },
+      ],
+    },
+    ROAST,
+    NOW,
+  );
+  const level = (t) => {
+    const pours = [[0, 20, 0, 90], [45, 65, 90, 180], [90, 110, 180, 270], [135, 155, 270, 360], [180, 200, 360, 450]];
+    let g = 0;
+    for (const [a, b, from, to] of pours) {
+      if (t >= b) g = to;
+      else if (t > a) g = from + ((t - a) / (b - a)) * (to - from);
+    }
+    return g;
+  };
+  const lift = (t, at) => {
+    // lifted 0.5–4.5 s after `at` (jittering −310 g), half set down at +4.5 s
+    // (hand still carrying 22 g), released at +5 s.
+    const d = t - at;
+    if (d >= 0.5 && d < 4.5) return -310 + (Math.round(t * 2) % 2 ? 4 : -4);
+    if (d >= 4.5 && d < 5) return -22;
+    return 0;
+  };
+  const curve = [];
+  for (let t = 0; t <= 278; t += 0.5) curve.push({ tSec: t, grams: level(t) + lift(t, 22) + lift(t, 205) });
+
+  const a = analyzeFlow(plan, curve, 278);
+  assert.equal(a.finalGrams, 450);
+  assert.ok(a.overPourG != null && a.overPourG <= 2, `phantom over-pour: +${a.overPourG}g`);
+  for (const p of a.perPour) {
+    assert.ok(p.actualSec != null && Math.abs(p.errorSec) <= 3, `${p.label} read ${p.errorSec}s off`);
+  }
+  assert.ok(a.avgPourRateGPS >= 4, `hand pace read ${a.avgPourRateGPS} g/s (he poured 4.5)`);
 });

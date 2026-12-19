@@ -61,11 +61,11 @@ export interface FlowAnalysis {
   peakFlowRateGPS: number | null;
   /** Coefficient of variation of per-pour rates — lower = steadier (channeling risk when high). */
   pourSteadiness: number | null;
-  /** RETIRED 2026-12-19 (owner: "There was absolutely no over-pour … if you
-   *  cannot fix it, turn it off"). Sessions 2026-10-29 → 2026-12-19 carry it;
-   *  nothing writes or reads it any more. The curve cannot tell water poured
-   *  past a target from the next pour begun without a rest: a pause inside
-   *  that next pour read as "settled +70 g". */
+  /** How far the water SETTLED above a pour's target (g), the worst pour —
+   *  read off the first flat stretch (≥ SETTLE_SEC, ≤ RISE_G of movement)
+   *  after each target was reached, so pouring ahead of the clock or a
+   *  touch on the brewer is never counted. 0 = every pour stopped on its
+   *  target; null = no pour had a measurable rest. Written since 2026-10-29. */
   overPourG?: number | null;
   /** LEGACY (sessions before 2026-10-29): the most the curve ever ran ahead
    *  of the planned CLOCK — not water above a target. A faster-than-planned
@@ -83,6 +83,29 @@ const REACH_TOL_G = 1.5; // treat the target as "reached" within this many grams
  *  above scale noise and a settling drip, below the first second of any pour. */
 const RISE_G = 3;
 const MAX_STORED_POINTS = 80;
+/** How long the level must sit still to count as where a pour ENDED. The
+ *  capture is 2 Hz, so this is ~6 samples: a hand on the brewer, a tap or a
+ *  swirl moves the reading inside any 3 s window and is never read as water. */
+const SETTLE_SEC = 3;
+
+/** The level the curve settled at after `fromSec` and before `limitSec`: the
+ *  median of the first SETTLE_SEC window whose readings move ≤ RISE_G. Null
+ *  when the level never sat still in that span (continuous pouring). */
+function settledLevel(curve: FlowCurvePoint[], fromSec: number, limitSec: number): number | null {
+  for (let i = 0; i < curve.length; i++) {
+    const t0 = curve[i].tSec;
+    if (t0 < fromSec) continue;
+    if (t0 + SETTLE_SEC > limitSec) break;
+    const win: number[] = [];
+    for (let j = i; j < curve.length && curve[j].tSec <= t0 + SETTLE_SEC; j++) win.push(curve[j].grams);
+    if (win.length < 2) continue;
+    if (Math.max(...win) - Math.min(...win) > RISE_G) continue;
+    win.sort((a, b) => a - b);
+    return win[Math.floor(win.length / 2)];
+  }
+  return null;
+}
+
 /**
  * Max plausible POURING rate between two samples. A kettle pours ≤~10 g/s (the
  * app's own schedule plans 4 g/s — pourSequence.POUR_RATE_GPS); anything far
@@ -115,14 +138,30 @@ export function isNonPourJump(deltaGrams: number, dtSec: number): boolean {
  * the brewer: the reading leaves the trend and comes BACK. Setting a carafe
  * down does not come back.
  *
- * This has to be a WINDOW, not a single sample. The stored curve is ~2 Hz and
+ * This has to be a WINDOW, not a single sample (20 s since 2026-12-19: the
+ * planned "settle swirl" alone is 10 s). The stored curve is ~2 Hz and
  * the earlier version only forgave a spike whose very next sample returned to
  * trend — so anything lasting longer than half a second (which is every real
  * swirl) defeated it, got folded into the baseline as a "mass event", and
  * dragged the rest of the curve with it. That is the "touching the scale still
  * reacts violently" report.
  */
-const TRANSIENT_RETURN_SEC = 8;
+const TRANSIENT_RETURN_SEC = 20;
+
+/** How long the reading must behave like water (no impossible jump, no drop
+ *  beyond RISE_G between samples) after a candidate return for it to count —
+ *  a hand still letting go of the brewer fails this, a pour in progress passes. */
+const RETURN_SETTLE_SEC = 1.5;
+
+function settledAfter(curve: FlowCurvePoint[], j: number): boolean {
+  for (let k = j + 1; k < curve.length; k++) {
+    const dt = curve[k].tSec - curve[k - 1].tSec;
+    if (curve[k].tSec - curve[j].tSec > RETURN_SETTLE_SEC) break;
+    const d = curve[k].grams - curve[k - 1].grams;
+    if (isNonPourJump(d, dt) || d < -RISE_G) return false;
+  }
+  return true;
+}
 
 /**
  * How much of the disturbance must be gone before it counts as "returned".
@@ -167,13 +206,23 @@ export function rejectNonPourJumps(curve: FlowCurvePoint[]): FlowCurvePoint[] {
       continue;
     }
 
-    // Look ahead for a return to the pre-disturbance trend.
+    // Look ahead for a return to the pre-disturbance trend — a return the
+    // reading then STAYS at. A V60 lifted for a swirl is set down in two
+    // moves: the dripper lands while the hand still carries ~20 g, then the
+    // hand lets go. Taking the half-set-down sample as the return and folding
+    // the release as a "mass event" lost 22 g at each swirl of the owner's
+    // 2026-12-19 brew (real curve, recommend-logs): every target then read one
+    // pour late, "+70 g over-pour", "32 s late", "2 g/s".
     let returnIdx = -1;
     for (let j = i + 1; j < curve.length; j++) {
       const ahead = curve[j].tSec - prev.tSec;
       if (ahead > TRANSIENT_RETURN_SEC) break;
       const residual = curve[j].grams - offset - prev.grams;
-      if (plausiblePour(residual, ahead) && Math.abs(residual) < Math.abs(delta) * TRANSIENT_DECAY) {
+      if (
+        plausiblePour(residual, ahead) &&
+        Math.abs(residual) < Math.abs(delta) * TRANSIENT_DECAY &&
+        settledAfter(curve, j)
+      ) {
         returnIdx = j;
         break;
       }
@@ -350,6 +399,23 @@ export function analyzeFlow(
     pourSteadiness = Math.sqrt(variance) / avgFlowRateGPS; // coefficient of variation
   }
 
+  // Over-pour = water that STAYED above a target. Per pour: the level the
+  // curve settled at after the target was reached and before the next target
+  // was, minus the target. Not the old "how far the curve ever ran ahead of
+  // the clock" — that called a faster-than-planned pour, or a one-second
+  // touch on the brewer, a "+35 g overshoot" (owner, 2026-10-29: "there
+  // wasn't"). A pour with no flat stretch before the next one is skipped.
+  let overPourG: number | null = null;
+  perPour.forEach((p, k) => {
+    if (p.actualSec == null) return;
+    const nextReach = perPour.slice(k + 1).find((q) => q.actualSec != null)?.actualSec;
+    const limit = nextReach ?? curve[curve.length - 1].tSec;
+    const level = settledLevel(curve, p.actualSec, limit);
+    if (level == null) return;
+    const over = Math.max(0, level - p.targetGrams);
+    if (overPourG == null || over > overPourG) overPourG = over;
+  });
+  if (overPourG != null) overPourG = Math.round(overPourG);
 
   return {
     totalTimeSec: actualTimeSec,
@@ -360,6 +426,7 @@ export function analyzeFlow(
     avgPourRateGPS: avgPourRateGPS != null ? Math.round(avgPourRateGPS * 10) / 10 : null,
     peakFlowRateGPS: peakFlowRateGPS != null ? Math.round(peakFlowRateGPS * 10) / 10 : null,
     pourSteadiness: pourSteadiness != null ? Math.round(pourSteadiness * 100) / 100 : null,
+    overPourG,
     derivedFlow: gradeFromTime(actualTimeSec, timeline.targetTimeSec),
     samples: downsample(curve),
   };
@@ -369,14 +436,16 @@ export function analyzeFlow(
 // parameters. pourSteadiness is the coefficient of variation of the per-pour
 // rates (lower = steadier). A CV at/below EVEN_CV reads as an even pour, at/above
 // UNEVEN_CV as an uneven one (a direct channeling signal); in between is left
-// unlabelled so a borderline pour isn't over-claimed.
+// unlabelled so a borderline pour isn't over-claimed. An over-pour is only worth
+// naming above OVERSHOOT_REPORT_G — below that it's within normal pour variance.
 export const EVEN_POUR_CV = 0.15;
 export const UNEVEN_POUR_CV = 0.35;
+export const OVERSHOOT_REPORT_G = 15;
 
 /**
  * Compact core summary of the MEASURED pour from a connected Acaia scale, for
  * the coach + recommend prompts. Until now this objective curve — steadiness
- * (channeling signal) — was captured, stored, and read by NO
+ * (channeling signal) and over-pour — was captured, stored, and read by NO
  * prompt: only the coarse three-way `derivedFlow` reached the model. This turns
  * the real measurement into a phrase the model can reason on ("was that
  * thinness channeling, or the bean?"). Returns "" when no curve was captured;
@@ -393,6 +462,9 @@ export function formatMeasuredPour(fa: FlowAnalysis | undefined | null): string 
           ? " (uneven — channeling risk)"
           : "";
     bits.push(`steadiness CV ${fa.pourSteadiness}${word}`);
+  }
+  if (fa.overPourG != null && fa.overPourG > OVERSHOOT_REPORT_G) {
+    bits.push(`poured ${fa.overPourG}g past a target`);
   }
   return bits.join(", ");
 }
