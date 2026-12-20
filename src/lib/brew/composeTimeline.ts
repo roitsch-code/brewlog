@@ -203,6 +203,38 @@ export function drawdownWithSource(
   return { sec: UNKNOWN_DRAWDOWN_SEC, source: "estimate", basis: "nothing measured or published for this brewer — a placeholder until you have brewed it" };
 }
 
+/**
+ * A Clever is FILLED, not poured onto a bed: the valve holds the water, so every
+ * water step runs at full kettle flow (owner, 2026-12-20: "Clever dripper always
+ * with maximum flow rate full up" — a 400 g fill planned at the 4 g/s pour pace
+ * took 100 s and the water cooled in the kettle's spout). The rate is Hoffmann's
+ * published fill in his verified Ultimate Clever (300 g in 15 s, reference.ts
+ * `hoffmann-clever-ultimate`): the fastest fill the corpus verifies, NOT measured
+ * on the owner's Stagg EKG. A fill authored faster than this stays as written.
+ */
+export const CLEVER_FILL_RATE_GPS = 20;
+
+export function isCleverMethod(method: string | undefined): boolean {
+  return /clever/i.test(method ?? "");
+}
+
+/** Every Clever water step capped at `grams / CLEVER_FILL_RATE_GPS` seconds (rounded up). */
+export function fillCleverAtFullFlow(recipe: BrewRecipe): BrewRecipe {
+  if (!Array.isArray(recipe.pourSteps)) return recipe;
+  let prevGrams = 0;
+  let touched = false;
+  const steps = recipe.pourSteps.map((s) => {
+    if (!isWater(s)) return s;
+    const grams = Math.max(0, (s.waterGramsAtEnd as number) - prevGrams);
+    prevGrams = s.waterGramsAtEnd as number;
+    const full = Math.max(1, Math.ceil(grams / CLEVER_FILL_RATE_GPS));
+    if (typeof s.durationSec === "number" && s.durationSec > 0 && s.durationSec <= full) return s;
+    touched = true;
+    return { ...s, durationSec: full };
+  });
+  return touched ? { ...recipe, pourSteps: steps } : recipe;
+}
+
 /** Compose the timeline. Never throws; an unbrewable recipe comes back `ok: false`. */
 export function composeTimeline(recipe: BrewRecipe, ctx: ComposeContext = {}): ComposeResult {
   const steps = Array.isArray(recipe.pourSteps) ? recipe.pourSteps : [];
@@ -222,7 +254,7 @@ export function composeTimeline(recipe: BrewRecipe, ctx: ComposeContext = {}): C
   // ── Immersion / cold steep: the steps are the clock ──────────────────────
   const isCold = recipe.targetTimeSec >= 3600;
   if (isCold || hasImmersionShape(recipe)) {
-    const guide = buildGuideSteps(recipe);
+    const guide = buildGuideSteps(isCleverMethod(ctx.method) ? fillCleverAtFullFlow(recipe) : recipe);
     if (!guide) return { ok: false, reason: "no guide steps" };
     let prevCum = 0;
     const out: RecipeTimelineStep[] = guide.map((g) => {
@@ -448,7 +480,23 @@ export function paceFamilyOf(method?: string): string {
  * no-wait recipe; the steps stay honest about what the model authored).
  */
 export function applyTimelineToSteps(recipe: BrewRecipe, timeline: RecipeTimeline): BrewRecipe {
-  if (!Array.isArray(recipe.pourSteps) || timeline.shape !== "percolation") return recipe;
+  if (!Array.isArray(recipe.pourSteps)) return recipe;
+  if (timeline.shape === "immersion") {
+    // The brew screen renders an immersion recipe from its steps
+    // (buildGuideSteps), so a fill the timeline shortened must be written back.
+    const pours = timeline.steps.filter((t) => typeof t.gramsAtEnd === "number" && WATER.has(t.action as string));
+    let n = 0;
+    let touched = false;
+    const steps = recipe.pourSteps.map((st) => {
+      if (!isWater(st)) return st;
+      const t = pours[n++];
+      if (!t || st.durationSec === t.pourSec) return st;
+      touched = true;
+      return { ...st, durationSec: t.pourSec };
+    });
+    return touched ? { ...recipe, pourSteps: steps } : recipe;
+  }
+  if (timeline.shape !== "percolation") return recipe;
   const pours = timeline.steps.filter((t) => typeof t.gramsAtEnd === "number" && (t.pourGrams ?? 0) >= 0 && WATER.has(t.action as string));
   let n = 0;
   let touched = false;

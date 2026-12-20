@@ -27,7 +27,7 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const entry = `
-export { composeTimeline, drawdownWithSource, ageBucketOf, MIN_SPREAD_REST_SEC, MIN_SAME_AGE_SAMPLES, MIN_MEASURED_SAMPLES } from ${JSON.stringify(path.join(ROOT, "src/lib/brew/composeTimeline.ts"))};
+export { composeTimeline, applyTimelineToSteps, drawdownWithSource, ageBucketOf, MIN_SPREAD_REST_SEC, MIN_SAME_AGE_SAMPLES, MIN_MEASURED_SAMPLES } from ${JSON.stringify(path.join(ROOT, "src/lib/brew/composeTimeline.ts"))};
 export { scaleRecipe } from ${JSON.stringify(path.join(ROOT, "src/lib/recipe/scaleRecipe.ts"))};
 export { ALL_RECIPES } from ${JSON.stringify(path.join(ROOT, "src/lib/knowledge/recipes/index.ts"))};
 export { buildBrewTimeline } from ${JSON.stringify(path.join(ROOT, "src/lib/brew/timeline.ts"))};
@@ -255,19 +255,52 @@ test("a milestone that goes backwards is unbrewable — ok:false, never a repair
   assert.match(r.reason, /150 g does not increase/);
 });
 
-test("immersion: the steps ARE the clock — fill 40 + steep 120 + drain 40 = 200 s", () => {
-  const clever = {
-    doseGrams: 18, waterGrams: 250, waterTempC: 94, grindSize: "x", targetTimeSec: 400,
+test("immersion: the steps ARE the clock — fill 40 + steep 120 + press 40 = 200 s", () => {
+  const aeropress = {
+    doseGrams: 14, waterGrams: 200, waterTempC: 94, grindSize: "x", targetTimeSec: 400,
     pourSteps: [
-      { label: "Add water", action: "pour", waterGramsAtEnd: 250, durationSec: 40 },
+      { label: "Add water", action: "pour", waterGramsAtEnd: 200, durationSec: 40 },
       { label: "Steep", action: "wait", durationSec: 120 },
-      { label: "Drain", action: "drain", durationSec: 40 },
+      { label: "Press", action: "press", durationSec: 40 },
+    ],
+  };
+  const t = compose(aeropress, { method: "AeroPress" });
+  assert.equal(t.shape, "immersion");
+  assert.equal(t.finishSec, 200);
+  assert.equal(t.cadenceSource, "author");
+});
+
+// Owner, 2026-12-20, on a water-first Clever whose 400 g fill ran 100 s at the
+// 4 g/s pour pace: "Clever dripper always with maximum flow rate full up."
+test("a Clever is FILLED at full flow — 400 g in 20 s, not 100 s; the steep length is untouched", () => {
+  const clever = {
+    doseGrams: 24, waterGrams: 400, waterTempC: 100, grindSize: "x", targetTimeSec: 345,
+    pourSteps: [
+      { label: "Pour all water first", action: "pour", waterGramsAtEnd: 400, durationSec: 100 },
+      { label: "Add coffee on top, gentle stir — no dry pockets", action: "stir", durationSec: 10 },
+      { label: "Steep", action: "wait", durationSec: 120 },
+      { label: "Break the crust — one gentle stir", action: "stir", durationSec: 10 },
+      { label: "Settle", action: "wait", durationSec: 30 },
+      { label: "Drain onto cup", action: "drain", durationSec: 75 },
     ],
   };
   const t = compose(clever, { method: "Clever Dripper" });
   assert.equal(t.shape, "immersion");
-  assert.equal(t.finishSec, 200);
-  assert.equal(t.cadenceSource, "author");
+  assert.equal(t.steps[0].pourSec, 20);
+  assert.equal(t.steps[2].startSec, 30, "the steep starts right after the coffee goes in");
+  assert.equal(t.finishSec, 265);
+  // The brew screen renders an immersion recipe from its steps: the stored step follows.
+  const applied = M.applyTimelineToSteps(clever, t);
+  assert.equal(applied.pourSteps[0].durationSec, 20);
+  const screen = M.buildBrewTimeline({ ...applied, targetTimeSec: t.finishSec, timeline: t });
+  assert.equal(screen.steps[1].startSec, 20);
+  assert.equal(screen.finishSec, 265);
+  // Hoffmann's verified fill (300 g in 15 s) is already full flow and stays as published.
+  const hoff = asRecipe(byId("hoffmann-clever-ultimate"), 300);
+  assert.equal(compose(hoff, { method: "Clever Dripper" }).steps[0].pourSec, 15);
+  // The AeroPress is not a Clever: its authored fill is kept.
+  const ap = { ...clever, pourSteps: clever.pourSteps.map((s, i) => (i === 5 ? { ...s, action: "press" } : s)) };
+  assert.equal(compose(ap, { method: "AeroPress" }).steps[0].pourSec, 100);
 });
 
 // ── (c) The drawdown: measured on the EXACT brewer, same age when enough ─────
