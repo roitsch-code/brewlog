@@ -12,7 +12,8 @@
 - **Reported (owner, screenshot, water-first Clever, clock 5:45):** "Pour all water first" ran from 0:00 to 1:40 before "Add coffee on top". "Clever dripper always with maximum flow rate full up."
 - **Cause (read in code):** the immersion branch of `composeTimeline` takes the model's step seconds verbatim, and the /recommend + chat prompts tell the model an untimed pour runs at the owner's measured pace, 4 g/s without one — 400 g / 4 g/s = 100 s. `enforceRecipePhysics` already exempts immersion fills from the 8 g/s cap (Hoffmann: 300 g in 15 s), but nothing shortened a slow one.
 - **Fix:** every Clever water step is capped at `CLEVER_FILL_RATE_GPS` = 20 g/s (Hoffmann's verified Ultimate Clever fill — the fastest the corpus verifies; NOT measured on the owner's Stagg EKG) and written back into the stored step (`applyTimelineToSteps` now handles immersion, because the brew screen renders immersion from the steps). Steep, settle and drain lengths unchanged; the clock shrinks by the saved fill time. Both prompts state the Clever exception (separate commit). Pinned in `compose-timeline.test.mjs`.
-- **Unverified until** the next Clever recommendation shows a ~20 s fill on the phone (or a `[recommend] timeline:` line in recommend-logs).
+- **Owner-confirmed (2026-12-20):** "20g/s ist super!" — the rate stands as his full-flow fill (not scale-measured).
+- **Unverified until** the next Clever recommendation shows a 20 s fill on the phone (or a `[recommend] timeline:` line in recommend-logs).
 
 #### 2026-12-19 — "+70 g over-pour" was a swirl losing 22 g
 - **Reported (owner, screenshot, Fried Hats Fredy Orantes on V60, 4:38 / 4:36):** "Over-pour +70g", "Pour 3 hit 270g 32s late", avg pour 2 g/s. "There was absolutely no over-pour." First reaction (#664) turned the over-pour off; the owner: "Du sollst den Flow messen. Fix es!"
