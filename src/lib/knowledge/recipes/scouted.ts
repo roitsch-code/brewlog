@@ -257,5 +257,93 @@ export const SCOUTED_RECIPES: Recipe[] = [
     "verified": false,
     "notes": "Scouted 2026-12-15 by scripts/recipe-scout.mjs; every number quoted from the source and re-found on the page. Unverified until a session cross-checks it against the originator.",
     "addedAt": "2026-12-15T01:10:08.587Z"
+  },
+  {
+    "id": "scout-luc-hubeli-chemex-350",
+    "name": "Luc Hubeli's Chemex Recipe",
+    "shortName": "Hubeli Chemex",
+    "attribution": {
+      "person": "Luc Hubeli",
+      "title": "Author / Contributor",
+      "affiliation": "Coffee Annan",
+      "country": "CH",
+      "year": 2023
+    },
+    "category": "reference",
+    "brewer": "chemex",
+    "dose": {
+      "grams": 25
+    },
+    "water": {
+      "grams": 350,
+      "ratio": "1:14"
+    },
+    "temperature": {
+      "celsius": 88
+    },
+    "grind": {
+      "description": "medium grind"
+    },
+    "pourSequence": [
+      {
+        "label": "Bloom",
+        "action": "pour",
+        "waterGramsAtEnd": 50,
+        "notes": "Pour about 50–60 g of hot water to the center of the coffee so it is completely wetted; allows coffee to degas and bloom."
+      },
+      {
+        "label": "Pour 1",
+        "action": "pour",
+        "waterGramsAtEnd": 150,
+        "durationSec": 30,
+        "notes": "Add 100 g of water in circular motions at 30 s after bloom."
+      },
+      {
+        "label": "Pour 2",
+        "action": "pour",
+        "waterGramsAtEnd": 250,
+        "durationSec": 30,
+        "notes": "Add another 100 g of water in circular motions 30 s later."
+      },
+      {
+        "label": "Pour 3",
+        "action": "pour",
+        "waterGramsAtEnd": 350,
+        "durationSec": 30,
+        "notes": "Add final 100 g in circular motions 30 s later, reaching 350 g total."
+      }
+    ],
+    "totalTimeSec": 210,
+    "techniques": [
+      "bloom",
+      "pulse-pouring",
+      "spiral-pour"
+    ],
+    "bestFor": {
+      "roastLevels": [
+        "light",
+        "medium"
+      ],
+      "processes": [
+        "washed"
+      ],
+      "goals": [
+        "high-clarity"
+      ]
+    },
+    "teaches": "A minimalist pulse-pour approach on the Chemex: a small bloom followed by three equal 100 g pours every 30 seconds, keeping total time to about 3:30 and producing a clean, aromatic filter coffee.",
+    "science": "Pulsing in equal 100 g increments replenishes the concentration gradient at the coffee bed with each pour, promoting even extraction without flooding the filter, while the thick Chemex bonded paper removes oils and fines for a bright, sediment-free cup.",
+    "whenToUse": "Ideal for a single large mug or two small cups of light-to-medium roast; the structured 30-second pulse cadence suits brewers who want a consistent, repeatable method without complex pour choreography.",
+    "sources": [
+      {
+        "type": "blog",
+        "citation": "Luc Hubeli, 'Brew Guide Chemex', Coffee Annan blog, October 29, 2023.",
+        "url": "https://coffeeannan.com/en/blogs/blog/brew-guide-chemex",
+        "year": 2023
+      }
+    ],
+    "verified": false,
+    "notes": "Scouted 2026-12-21 by scripts/recipe-scout.mjs; every number quoted from the source and re-found on the page. Unverified until a session cross-checks it against the originator.",
+    "addedAt": "2026-12-21T14:44:28.421Z"
   }
 ];
