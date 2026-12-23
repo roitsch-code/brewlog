@@ -38,6 +38,8 @@ import {
   buildRecipeShortlist,
 } from "@/lib/chat/agentContext";
 import type { Session, BrewRecipe } from "@/lib/types/session";
+import { loadActiveKit } from "@/lib/travel/loadTravelKit";
+import { formatKitForChat, isPacked, kitExcludedTypes, kitMethods, namedByUser } from "@/lib/travel/travelKit";
 import type { NewCoffeePayload } from "@/lib/types/chatActions";
 import { buildNewCoffeePayload, coachNoteFrom } from "@/lib/chat/addCoffee";
 import type { AddCoffeeToolInput } from "@/lib/chat/addCoffee";
@@ -419,7 +421,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const [userPrefs, rotationCoffees, recentLibrary, corpusSessions, coachInsights] = await Promise.all([
+    const [userPrefs, rotationCoffees, recentLibrary, corpusSessions, coachInsights, travelKit] = await Promise.all([
       loadUserProfile().catch(() => null),
       // The bags the user has explicitly marked ★ in rotation — the real
       // "what's on the counter right now" set, NOT a recency proxy. Using the
@@ -467,6 +469,7 @@ export async function POST(req: NextRequest) {
         )
         .limit(8)
         .catch(() => []),
+      loadActiveKit(),
     ]);
 
     // Merge: rotation first (★, possibly older bags), then recent bags not
@@ -488,7 +491,7 @@ export async function POST(req: NextRequest) {
     // the home grinder — the Niche is code-canonical (CLAUDE.md single-user
     // rule). The 10-10 pill carried "26 clicks" with no grinder named, and the
     // unit check, keyed on a named grinder, never fired.
-    const grinderInHand = grinderFromConversation(messages) ?? "Niche Zero";
+    const grinderInHand = grinderFromConversation(messages) ?? travelKit?.grinder ?? "Niche Zero";
     // Sessions for the clock (pours + the owner's measured drawdown). Loaded
     // once, only when a start_brew actually needs vetting — not per turn.
     let clockSessions: Session[] | null = null;
@@ -528,6 +531,9 @@ export async function POST(req: NextRequest) {
     contextParts.push(
       `\n## Current time\n${weekday} ${dateStr}, ${timeOfDay} (hour ${hour}, local time).`
     );
+
+    // Away from home: what is in the bag. His own words in this conversation win.
+    if (travelKit) contextParts.push(formatKitForChat(travelKit));
 
     // The welcome haiku shown on the home screen, right above this chat. Inject
     // it verbatim so the user can refer to it ("give me the recipe to the
@@ -580,7 +586,7 @@ export async function POST(req: NextRequest) {
     // for the bags on the counter (the same scorer /recommend uses, seeded per
     // day and per bag) followed by exactly those recipes in full. Anything
     // else it fetches with lookup_recipe.
-    const shortlistBlock = buildRecipeShortlist(rotationCoffees, daySeedFor(Date.now()));
+    const shortlistBlock = buildRecipeShortlist(rotationCoffees, daySeedFor(Date.now()), kitExcludedTypes(travelKit));
     if (shortlistBlock) contextParts.push(shortlistBlock);
 
     // What the user has just been served. The chat had no anti-repetition
@@ -618,7 +624,7 @@ export async function POST(req: NextRequest) {
 
     // The owner's MEASURED brewing — grind, drawdown, what-works-for-you —
     // the same helpers /recommend reads (2026-10-03; the chat had none of them).
-    const measuredBlock = buildChatMeasuredBlock(corpusSessions, rotationCoffees, grinderFromConversation(messages));
+    const measuredBlock = buildChatMeasuredBlock(corpusSessions, rotationCoffees, grinderFromConversation(messages) ?? travelKit?.grinder);
     if (measuredBlock) contextParts.push(measuredBlock);
 
     const recentRoasters = Array.from(
@@ -734,6 +740,8 @@ export async function POST(req: NextRequest) {
           // below — the user is told once, at the end of the turn.
           let droppedBrewNotice: string | null = null;
 
+          const userTexts = messages.filter((m) => m.role === "user").map((m) => m.content);
+
           type Vet =
             | { ok: true; action: NavAction }
             | { ok: false; problem: string; kind: "target" | "recipe"; codes: string[] };
@@ -751,6 +759,14 @@ export async function POST(req: NextRequest) {
             if (!target.ok) return { ok: false, problem: target.problem, kind: "target", codes: ["target"] };
             if (target.id) action.id = target.id;
             else delete action.id;
+            if (travelKit && !isPacked(travelKit, action.method) && !namedByUser(action.method, userTexts)) {
+              return {
+                ok: false,
+                problem: `He is travelling and does not have the ${action.method} with him. Rework the recipe for one of: ${kitMethods(travelKit).join(", ")}.`,
+                kind: "recipe",
+                codes: ["not-packed"],
+              };
+            }
             if (!action.recipe) return { ok: true, action };
 
             const sessions = await sessionsForClock();

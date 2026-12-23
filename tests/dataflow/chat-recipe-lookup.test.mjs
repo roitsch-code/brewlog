@@ -129,7 +129,7 @@ test("CONSUMERS: the tool exists and sits before suggest_navigation; the route d
   assert.match(route, /block\.name === "lookup_recipe"/);
   assert.match(route, /lookupRecipe\(input\.data\.query\)/);
   assert.match(route, /text: recipeLibraryBlock\(\), cache_control/);
-  assert.match(route, /buildRecipeShortlist\(rotationCoffees, daySeedFor\(Date\.now\(\)\)\)/);
+  assert.match(route, /buildRecipeShortlist\(rotationCoffees, daySeedFor\(Date\.now\(\)\), kitExcludedTypes\(travelKit\)\)/);
   assert.doesNotMatch(route, /buildTodaysAngles\(/, "the angles arrive through the shortlist now");
 
   const prompt = M.AGENT_SYSTEM_PROMPT;

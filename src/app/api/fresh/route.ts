@@ -5,6 +5,8 @@ import { db } from "@/lib/db/client";
 import { coffees, insights } from "@/lib/db/schema";
 import type { CoffeeCoachInsight } from "@/lib/db/schema";
 import { ALL_RECIPES } from "@/lib/knowledge/recipes";
+import { loadActiveKit } from "@/lib/travel/loadTravelKit";
+import { kitExcludedTypes } from "@/lib/travel/travelKit";
 import { freshRecipes, type FreshItem } from "@/lib/fresh/freshItems";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +30,9 @@ export async function GET(req: NextRequest) {
   const waterRaw = Number(url.searchParams.get("waterMl"));
   const waterMl = Number.isFinite(waterRaw) && waterRaw > 0 ? waterRaw : undefined;
 
-  const items: FreshItem[] = freshRecipes(ALL_RECIPES, { since, waterMl });
+  // A new recipe on a brewer that stayed at home is not fresh today.
+  const atHome = kitExcludedTypes(await loadActiveKit());
+  const items: FreshItem[] = freshRecipes(ALL_RECIPES.filter((r) => !atHome.has(r.brewer)), { since, waterMl });
 
   try {
     const rows = await db
