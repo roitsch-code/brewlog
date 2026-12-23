@@ -8,6 +8,12 @@
 
 ### ✅ Done
 
+#### 2026-12-23 — a travel kit instead of typing "only Clever, V60, Orea" on every brew
+- **Asked (owner):** "For the next 5 days I only have clever dripper, v60 and orea v4 wide with all 4 bottoms with me. Can we somehow make a 5 day tune, so i don't have to write it in the open text field in the recipe setup?" Decided by him: a reusable kit (not a one-off window in code), Comandante as the packed grinder.
+- **Shipped:** "Brewers with me" on the Context step: pack brewers + grinder + days once; stored in `preferences` (`travel-kit`), ends by itself after its last Düsseldorf day, "Back home" ends it early, the next kit starts from the last one. Before a first kit the editor is prefilled with this trip. Read by /recommend, the deck, the chat, the greeting, the Fresh strip and the skipped-candidate pill.
+- **Verified in-session:** `travel-kit.test.mjs` (real `generateRecommendation`, model stubbed: the menu holds exactly the six brewers, clicks, repair then drop); `travel-kit-e2e.mjs` (real page + DB); the chat scenarios in `chat-e2e-mock.mjs`.
+- **NOT verified:** a real recommendation with a kit. Readout: `[recommend] travel-kit until …` and the OFFERED candidates in recommend-logs.
+
 #### 2026-12-20 — a Clever fill that took 100 s
 - **Reported (owner, screenshot, water-first Clever, clock 5:45):** "Pour all water first" ran from 0:00 to 1:40 before "Add coffee on top". "Clever dripper always with maximum flow rate full up."
 - **Cause (read in code):** the immersion branch of `composeTimeline` takes the model's step seconds verbatim, and the /recommend + chat prompts tell the model an untimed pour runs at the owner's measured pace, 4 g/s without one — 400 g / 4 g/s = 100 s. `enforceRecipePhysics` already exempts immersion fills from the 8 g/s cap (Hoffmann: 300 g in 15 s), but nothing shortened a slow one.

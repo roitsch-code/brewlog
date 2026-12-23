@@ -229,7 +229,7 @@ test("route: one start_brew gate, used in the action-only AND the mixed (data-to
   assert.match(mixedBody, /vetStartBrew\(action\)/, "a start_brew beside lookup_recipe must not bypass validation");
   assert.ok((src.match(/vetStartBrew\(action\)/g) ?? []).length >= 2, "both branches call the gate");
   assert.match(src, /resolveStartBrewTarget\(action, knownCoffeeIds, knownBags\)/, "the names-vs-id check needs the library names");
-  assert.match(src, /grinderFromConversation\(messages\) \?\? "Niche Zero"/, "no grinder named = the home grinder");
+  assert.match(src, /grinderFromConversation\(messages\) \?\? travelKit\?\.grinder \?\? "Niche Zero"/, "no grinder named = the packed one, else the home grinder");
   assert.match(src, /expectedChatClock\(\{ \.\.\.action\.recipe, targetTimeSec: modelClock \}, action\.method/, "the clock is computed server-side, against the model's own clock");
   assert.match(src, /roastDate,\n\s+expectedClock,/, "validator sees the bag's roast date and the clock");
   assert.match(src, /\[explore-agent\] start_brew accepted:/, "an accepted pill is logged");

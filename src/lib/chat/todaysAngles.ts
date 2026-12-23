@@ -28,7 +28,7 @@ import {
   mixSeed,
 } from "../knowledge/recipes";
 import type { CompactCoffee } from "../claude/coffeeLibrary";
-import type { Recipe } from "../knowledge/recipes";
+import type { BrewerType, Recipe } from "../knowledge/recipes";
 
 /** Bags to surface angles for. Three keeps the block short enough that it reads
  * as a nudge rather than a second menu competing with the library above it. */
@@ -68,11 +68,14 @@ export interface BagAngles {
   recipes: Recipe[];
 }
 
-/** The selection itself — which real recipes are today's angles for each bag.
+/** `atHome` = brewers left out of an active travel kit (travelKit.ts).
+ * The selection itself — which real recipes are today's angles for each bag.
  * agentContext.ts renders the FULL text of exactly these under the angle lines. */
-export function selectTodaysAngles(rotation: CompactCoffee[], daySeed: number): BagAngles[] {
+export function selectTodaysAngles(rotation: CompactCoffee[], daySeed: number, atHome: ReadonlySet<BrewerType> = new Set()): BagAngles[] {
   const bags = rotation.slice(0, MAX_BAGS);
-  const brewersAvailable = brewersAvailableFromEquipment([...CANONICAL_EQUIPMENT]);
+  const brewersAvailable = new Set(
+    Array.from(brewersAvailableFromEquipment([...CANONICAL_EQUIPMENT])).filter((b) => !atHome.has(b)),
+  );
   const out: BagAngles[] = [];
   for (const bag of bags) {
     const selected = selectRecipes(
@@ -93,8 +96,8 @@ export function selectTodaysAngles(rotation: CompactCoffee[], daySeed: number): 
   return out;
 }
 
-export function buildTodaysAngles(rotation: CompactCoffee[], daySeed: number): string {
-  const picked = selectTodaysAngles(rotation, daySeed);
+export function buildTodaysAngles(rotation: CompactCoffee[], daySeed: number, atHome?: ReadonlySet<BrewerType>): string {
+  const picked = selectTodaysAngles(rotation, daySeed, atHome);
   if (picked.length === 0) return "";
   const lines: string[] = [];
 

@@ -13,6 +13,8 @@ import {
   formatContextFindingsForGreeting,
 } from "@/lib/taste/brewContextInsights";
 import { pickGreetingBag } from "@/lib/greeting/pickBag";
+import { loadActiveKit } from "@/lib/travel/loadTravelKit";
+import { kitMethods } from "@/lib/travel/travelKit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -154,7 +156,7 @@ export async function POST(req: NextRequest) {
     // payloads, so a malformed body doesn't 400 here.
     await req.json().catch(() => ({} as RequestBody));
 
-    const [library, recentRows, profile, weather, activeInsights, corpus] = await Promise.all([
+    const [library, recentRows, profile, weather, activeInsights, corpus, travelKit] = await Promise.all([
       // The bags the user has explicitly marked ★ in rotation — what they're
       // actually brewing right now, by the rotation flag rather than a
       // recency proxy. An older-but-still-open bag is no longer dropped just
@@ -192,6 +194,7 @@ export async function POST(req: NextRequest) {
       // the coach reads — a contrast is only worth stating if it held up over
       // the whole log, not over the last handful of brews.
       loadRecentSessions(400).catch(() => []),
+      loadActiveKit(),
     ]);
     const recentSessions = (recentRows as unknown[]).map((row) =>
       rowToSession(row as Parameters<typeof rowToSession>[0])
@@ -239,7 +242,9 @@ export async function POST(req: NextRequest) {
     // bag that had 1+ saved sessions.
     const libraryBlock = formatLibraryForPrompt(library);
 
-    const equipment = profile?.equipment?.length
+    const equipment = travelKit
+      ? kitMethods(travelKit).join(", ")
+      : profile?.equipment?.length
       ? profile.equipment.join(", ")
       : "V60, Orea V4, Origami Dripper, Clever Dripper, Kalita Wave, AeroPress, Moccamaster, Chemex";
 
@@ -278,7 +283,9 @@ export async function POST(req: NextRequest) {
       weather
         ? `Weather (${weather}). OPTIONAL — use only if it genuinely changes the smart call (notably warm ≥26°C → iced is the move; otherwise ignore weather entirely and don't mention it).`
         : "Weather: unavailable — recommend on bean/method/science alone.",
-      `Brewers the user owns (only suggest from these): ${equipment}.`,
+      travelKit
+        ? `The user is travelling. Brewers they have with them (only suggest from these, nothing else is in reach): ${equipment}.`
+        : `Brewers the user owns (only suggest from these): ${equipment}.`,
       recentLines.length > 0
         ? `Recent brews:\n${recentLines.join("\n")}`
         : "Recent brews: none in the last few days.",

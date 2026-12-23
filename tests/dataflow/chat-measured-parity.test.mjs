@@ -78,7 +78,7 @@ test("validateRecipe flags a batch the vessel cannot serve, in both directions (
 
 test("WIRING — the chat route pushes the measured block and status-ordered, labelled coach rows", async () => {
   const src = await readFile(path.join(ROOT, "src/app/api/explore-agent/route.ts"), "utf8");
-  assert.match(src, /buildChatMeasuredBlock\(corpusSessions, rotationCoffees, grinderFromConversation\(messages\)\)/);
+  assert.match(src, /buildChatMeasuredBlock\(corpusSessions, rotationCoffees, grinderFromConversation\(messages\) \?\? travelKit\?\.grinder\)/);
   assert.match(src, /if \(measuredBlock\) contextParts\.push\(measuredBlock\)/);
   assert.match(src, /CASE \$\{insightsTable\.status\} WHEN 'confirmed' THEN 0 WHEN 'trying' THEN 1/);
   assert.match(src, /\$\{verdict\(r\.status\)\} \$\{r\.observation\}/);

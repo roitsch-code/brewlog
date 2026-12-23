@@ -112,6 +112,12 @@ jobs:
         env:
           BASE_URL: http://localhost:3000
           AUTH_PIN: "1234"
+      - name: Travel kit (Context step → stored kit → method list → end early)
+        run: node tests/smoke/travel-kit-e2e.mjs
+        env:
+          BASE_URL: http://localhost:3000
+          AUTH_PIN: "1234"
+          OUT_DIR: screenshots
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

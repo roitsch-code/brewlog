@@ -95,7 +95,7 @@ test("the queue: dismissed keys out, newest first, at most two", () => {
 
 test("WIRING: the route reads recipes + the newest coach row + this bag's card; the strip sits on the Context step and NOT on Home", async () => {
   const route = await readFile(path.join(ROOT, "src/app/api/fresh/route.ts"), "utf8");
-  assert.match(route, /freshRecipes\(ALL_RECIPES, \{ since, waterMl \}\)/);
+  assert.match(route, /freshRecipes\(ALL_RECIPES\.filter\(\(r\) => !atHome\.has\(r\.brewer\)\), \{ since, waterMl \}\)/);
   assert.match(route, /eq\(insights\.source, "opus"\), eq\(insights\.status, "new"\)/, "the general coach's new row");
   assert.match(route, /card\.status === "new"/, "this bag's new card");
   const ctx = await readFile(path.join(ROOT, "src/components/flow/LightStepContext.tsx"), "utf8");

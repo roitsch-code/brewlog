@@ -73,6 +73,7 @@ import { formatGrindSlopeBlock, interpolateGrind } from "./grindSlope";
 import { grindProvenanceOf } from "./grindProvenance";
 import { batchWithinWindow } from "../recipe/batchWindow";
 import type { BrewerType } from "../knowledge/recipes";
+import { formatKitForRecommend, kitExcludedTypes, kitMethods, type TravelKit } from "../travel/travelKit";
 
 // Prose the model has to WRITE is prose the user has to WAIT for: /recommend is
 // a single blocking call, so nothing renders until the last token lands. This
@@ -198,7 +199,8 @@ function guardVesselCapacity(
 function attachGrinderSuggestion(
   c: RecommendationCandidate,
   sessionGrinder: string,
-  userTypedGrind: boolean,
+  /** His own typed grind, or the only grinder in the travel kit. */
+  grinderFixed: boolean,
 ): RecommendationCandidate {
   const raw = c.grinderSuggestion;
   if (!raw) return c;
@@ -208,7 +210,7 @@ function attachGrinderSuggestion(
     : /niche/i.test(raw.grinder)
       ? "Niche Zero"
       : null;
-  if (!target || isComandante(target) === isComandante(sessionGrinder) || userTypedGrind) return rest;
+  if (!target || isComandante(target) === isComandante(sessionGrinder) || grinderFixed) return rest;
   const converted = normalizeGrindToGrinder(c.recipe.grindSize, target);
   if (!converted || converted === c.recipe.grindSize) return rest;
   const n = Number(/^\s*(\d+)/.exec(converted)?.[1]);
@@ -259,6 +261,8 @@ export async function generateRecommendation(
     shown?: ShownCandidate[];
     /** The Context step's free text, parsed (userRequest.ts). */
     userRequest?: ParsedUserRequest;
+    /** The brewers he has with him, when he is travelling (travelKit.ts). */
+    travelKit?: TravelKit | null;
   } = {},
 ): Promise<{
   recommendation: Recommendation;
@@ -373,7 +377,8 @@ export async function generateRecommendation(
         }. A Clever holds MAX 450ml; an AeroPress is a ≤200ml concentrate only. NEVER put >450ml in a Clever or AeroPress. Concentrates (1:8 / 1:5) state the dilution in notes.`
       : (amountGuide[context.amount] ?? "target ~350g water; dose = water ÷ the reference's ratio");
 
-  const sessionGrinder = context.grinder || preferences.grinder || "Niche Zero";
+  const kit = opts.travelKit ?? null;
+  const sessionGrinder = context.grinder || kit?.grinder || preferences.grinder || "Niche Zero";
   const isNiche = sessionGrinder.toLowerCase().includes("niche");
   // Did he pick the grinder himself on the Context step? The picker writes ""
   // on toggle-off, so an empty string is the reliable "no pick" signal; the DB
@@ -383,7 +388,9 @@ export async function generateRecommendation(
     (isNiche
       ? `Grinder: ${sessionGrinder} → grindSize must be ONE specific Niche° value (e.g. "380°"). NO ranges. NEVER clicks.`
       : `Grinder: ${sessionGrinder} → grindSize must be ONE specific click count (e.g. "26"). NO ranges. NEVER Niche°.`) +
-    (grinderPicked
+    (kit?.grinder
+      ? ` He is travelling with the ${kit.grinder} only — do not propose another grinder (no grinderSuggestion).`
+      : grinderPicked
       ? ` He picked this grinder himself for this brew — propose the other one (grinderSuggestion) only if you have a specific reason, phrased "you picked ${sessionGrinder}; the other would fit because …".`
       : ` This is the default, not his pick — you may propose the Comandante with a reason (grinderSuggestion, see COMANDANTE).`);
 
@@ -501,7 +508,15 @@ export async function generateRecommendation(
   // resolved against the corpus and the exclusions take effect.
   const userReq = opts.userRequest?.raw ? resolveUserRequest(opts.userRequest, targetWaterMl) : null;
   const requestedRecipe = userReq?.recipe ?? null;
-  const excludedBrewers = userReq?.excludedBrewerTypes ?? new Set<BrewerType>();
+  // Two reasons a brewer is off the table: he excluded it for this brew, or it
+  // stayed at home (travelKit.ts). A brewer he locked or insisted on for THIS
+  // brew outranks the kit.
+  const lockedForTurn = brewersFromMethod(context.preferredMethod);
+  const excludedBrewers = new Set<BrewerType>([
+    ...Array.from(userReq?.excludedBrewerTypes ?? []),
+    ...Array.from(kitExcludedTypes(kit)).filter((b) => !lockedForTurn.has(b)),
+  ]);
+  if (kit) console.log(`[recommend] travel-kit until ${kit.untilDate}: ${kitMethods(kit).join(", ")} · grinder ${kit.grinder ?? "both"}`);
   if (userReq) {
     console.log(
       `[recommend] user-request parsed=${userReq.parsed} recipe=${requestedRecipe?.id ?? "none"} unresolved=${userReq.unresolvedMentions.length} ` +
@@ -670,7 +685,9 @@ export async function generateRecommendation(
     coffee,
     lockedBrewers.size > 0
       ? new Set(Array.from(lockedBrewers).map((b) => brewMethodKey(b)))
-      : undefined,
+      : kit
+        ? new Set(Array.from(brewersAvailable).map((b) => brewMethodKey(b)))
+        : undefined,
   );
   const ownReferenceNamesForTurn = ownReferencesForTurn.map((r) => r.name);
   const ownReferenceBlock = formatOwnReferencesForPrompt(ownReferencesForTurn);
@@ -718,11 +735,14 @@ export async function generateRecommendation(
     chemexMeasured && targetWaterMl ? formatMeasuredChemexBlock(chemexMeasured, targetWaterMl, sessionGrinder) + chemexInterpLine : "";
   const grindSlopeBlock = formatGrindSlopeBlock(pastSessions, targetWaterMl, sessionGrinder);
   const preferencesBlock = formatPreferencesForRecommend(preferences);
-  const equipmentForPrompt = excludedBrewers.size
+  const equipmentForPrompt = kit
+    ? kitMethods(kit).filter((m) => !usesExcludedBrewer(m, excludedBrewers)).join(", ")
+    : excludedBrewers.size
     ? equipment.split(", ").filter((e) => !usesExcludedBrewer(e, excludedBrewers)).join(", ")
     : equipment;
   const userRequestBlock = userReq ? formatUserRequestBlock(userReq, requestedScaledNote) : "";
   const shownBlock = formatShownUpfront(shown);
+  const travelKitBlock = kit && !lockedBrewers.size ? formatKitForRecommend(kit, context.occasion === "cold-brew") : "";
 
   const userMessage = `Coffee: ${coffee.name || "Unknown"} by ${coffee.roaster || "Unknown roaster"}
 Origin: ${coffee.origin || "Unknown"}${coffee.region ? `, ${coffee.region}` : ""}${coffee.variety ? ` · Variety: ${coffee.variety}` : ""}
@@ -735,7 +755,7 @@ Context:
 - Amount: ${context.amount} (${guide})
 - Time available: ${context.timeAvailable}
 - Grinder: ${sessionGrinder}
-- Water: ${waterNote}${specialTimeNote(context.timeAvailable)}${methodNote}${dripAssistNote}${goalNote}${chemexGrindNote}${userRequestBlock}${shownBlock}
+- Water: ${waterNote}${specialTimeNote(context.timeAvailable)}${methodNote}${dripAssistNote}${goalNote}${chemexGrindNote}${travelKitBlock}${userRequestBlock}${shownBlock}
 
 Equipment available: ${equipmentForPrompt}
 ${grinderNote}${preferencesBlock}
@@ -824,11 +844,16 @@ Return valid JSON only.`;
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => usesExcludedBrewer(c.method, excludedBrewers));
   if (excludedUsed.length) {
-    console.warn(`[recommend] user-request: ${excludedUsed.map(({ c }) => `"${c.title}" (${c.method})`).join("; ")} on an excluded brewer — one repair round`);
+    console.warn(`[recommend] excluded-brewer: ${excludedUsed.map(({ c }) => `"${c.title}" (${c.method})`).join("; ")} on an excluded brewer — one repair round`);
     repairs.push(
-      `\n\nREPAIR — EXCLUDED BREWER. The user excluded ${userReq?.excludeBrewers.join(", ")}:\n${excludedUsed
+      `\n\nREPAIR — EXCLUDED BREWER. ${[
+        userReq?.excludeBrewers.length ? `The user excluded ${userReq.excludeBrewers.join(", ")}.` : "",
+        kit ? `He is travelling and has only ${kitMethods(kit).join(", ")} with him.` : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}\n${excludedUsed
         .map(({ c, i }) => `- Candidate ${i + 1} "${c.title}" uses ${c.method}.`)
-        .join("\n")}\nReplace ONLY those candidate(s) with a recipe on a brewer the user did not exclude; keep any other candidate exactly as it was.`,
+        .join("\n")}\nReplace ONLY those candidate(s) with a recipe on a brewer that is available; keep any other candidate exactly as it was.`,
     );
   }
   const requestMissed =
@@ -883,7 +908,7 @@ Return valid JSON only.`;
   if (excludedBrewers.size) {
     const allowed = raw.candidates.filter((c) => !usesExcludedBrewer(c.method, excludedBrewers));
     if (allowed.length && allowed.length < raw.candidates.length) {
-      console.warn(`[recommend] user-request: dropped ${raw.candidates.length - allowed.length} candidate(s) still on an excluded brewer after repair`);
+      console.warn(`[recommend] excluded-brewer: dropped ${raw.candidates.length - allowed.length} candidate(s) still on an excluded brewer after repair`);
       raw = { ...raw, candidates: allowed };
     }
   }
@@ -1045,7 +1070,7 @@ Return valid JSON only.`;
         grindProvenance: grindProvenanceOf({ ...c, recipe }, { sessions: pastSessions, userGrind: userReq?.params.grind, computedWindows }),
       },
       sessionGrinder,
-      Boolean(userReq?.params.grind),
+      Boolean(userReq?.params.grind) || Boolean(kit?.grinder),
     );
   });
 

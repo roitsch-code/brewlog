@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/requireAuth";
 import { loadRecentSessions } from "@/lib/claude/sessionCorpus";
 import { pickPreviousBrew } from "@/lib/brew/previousBrew";
+import { loadActiveKit } from "@/lib/travel/loadTravelKit";
+import { isPacked } from "@/lib/travel/travelKit";
 
 /**
  * GET /api/sessions/previous?coffeeId=…&roaster=…&name=…
@@ -23,8 +25,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ previous: null, ratings: [], count: 0 });
   }
   try {
-    const sessions = await loadRecentSessions(400);
-    return NextResponse.json(pickPreviousBrew(sessions, { coffeeId, roaster, name }));
+    const [sessions, kit] = await Promise.all([loadRecentSessions(400), loadActiveKit()]);
+    const previous = pickPreviousBrew(sessions, { coffeeId, roaster, name });
+    // "Try the one you skipped" starts the timer directly — never on a brewer
+    // that stayed at home (travelKit.ts).
+    const skipped = previous.skipped && isPacked(kit, previous.skipped.method) ? previous.skipped : null;
+    return NextResponse.json({ ...previous, skipped });
   } catch (err) {
     console.error("[sessions/previous]", err);
     return NextResponse.json({ previous: null, ratings: [], count: 0 });

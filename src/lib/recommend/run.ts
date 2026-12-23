@@ -14,6 +14,8 @@ import { generateBrewDeck, type DeckLine } from "@/lib/recommend/brewDeck";
 import { buildBrewerMenu } from "@/lib/knowledge/recipes/menu";
 import { CANONICAL_EQUIPMENT, brewersAvailableFromEquipment, normaliseGoal, normaliseProcess, normaliseRoastLevel } from "@/lib/knowledge/recipes/helpers";
 import { brewerRecency } from "@/lib/claude/methodRotation";
+import { loadActiveKit } from "@/lib/travel/loadTravelKit";
+import { kitExcludedTypes, type TravelKit } from "@/lib/travel/travelKit";
 
 /**
  * The full recommendation pipeline minus auth/HTTP: parallel DB lookups
@@ -112,7 +114,7 @@ async function loadCoffeeHistory(
  * that lead the menu and the lessons of their recipes; a one-slot difference
  * in rotation is not a wrong line.
  */
-function deckMenu(coffee: CoffeeIdentity, context: SessionContext, sessions: Session[]) {
+function deckMenu(coffee: CoffeeIdentity, context: SessionContext, sessions: Session[], kit: TravelKit | null) {
   const water =
     context.amount === "custom" && typeof context.customWaterMl === "number"
       ? context.customWaterMl
@@ -121,8 +123,9 @@ function deckMenu(coffee: CoffeeIdentity, context: SessionContext, sessions: Ses
         : context.amount === "small"
           ? 350
           : undefined;
+  const atHome = kitExcludedTypes(kit);
   return buildBrewerMenu({
-    brewersAvailable: brewersAvailableFromEquipment(CANONICAL_EQUIPMENT),
+    brewersAvailable: new Set(Array.from(brewersAvailableFromEquipment(CANONICAL_EQUIPMENT)).filter((b) => !atHome.has(b))),
     roastLevel: normaliseRoastLevel(coffee.roastLevel),
     process: normaliseProcess(coffee.process),
     variety: coffee.variety,
@@ -184,6 +187,7 @@ export async function runRecommendation(
     corpus,
     coffeeHistory,
     coachInsights,
+    travelKit,
   ] = await Promise.all([
     (async (): Promise<RoasterPrior | null> => {
       if (!coffee?.roaster) return null;
@@ -243,6 +247,7 @@ export async function runRecommendation(
       )
       .limit(30)
       .catch(() => []),
+    loadActiveKit(),
   ]);
   const userRoasterPrior = userRoasterPriorResult;
   const { sessions, terrain } = corpus;
@@ -278,7 +283,7 @@ export async function runRecommendation(
   // persisted on the recommendation. It can never fail the recipe.
   const deckPromise: Promise<DeckLine[]> = (async () => {
     try {
-      const lines = await generateBrewDeck({ coffee, menu: deckMenu(coffee, context, sessions), pastSessions: sessions, coffeeHistory });
+      const lines = await generateBrewDeck({ coffee, menu: deckMenu(coffee, context, sessions, travelKit), pastSessions: sessions, coffeeHistory });
       if (lines.length > 0) {
         hooks.onInsights?.(lines);
         console.log(`[recommend] deck: ${lines.length} lines — ${lines.map((l) => JSON.stringify(l.text)).join(" | ")}`);
@@ -302,7 +307,7 @@ export async function runRecommendation(
       terrain || undefined,
       coffeeHistory,
       allInsights.length > 0 ? allInsights : undefined,
-      { shown, userRequest },
+      { shown, userRequest, travelKit },
     ),
     deckPromise,
   ]);

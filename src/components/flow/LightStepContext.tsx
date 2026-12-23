@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useFlowStore } from "@/store/flowStore";
 import LightFlowShell from "@/components/ui/light/LightFlowShell";
 import Hero from "@/components/ui/light/Hero";
@@ -14,6 +14,8 @@ import type { Session, SessionContext } from "@/lib/types/session";
 import type { CoachInsight } from "@/components/coach/CoachCard";
 import { USER_REQUEST_MAX_CHARS } from "@/lib/flow/userRequestLimit";
 import FreshStrip from "@/components/ui/light/FreshStrip";
+import TravelKitSection from "@/components/flow/TravelKitSection";
+import { activeKit, isPacked, type TravelKit } from "@/lib/travel/travelKit";
 
 /**
  * Light System fork of /components/flow/StepContext.tsx.
@@ -186,6 +188,24 @@ export default function LightStepContext() {
   // reminder above the Context selectors. The user's earlier "Try it"
   // tap on /taste lands here when they reach for the same coffee.
   const [tryingReminder, setTryingReminder] = useState<CoachInsight | null>(null);
+
+  // The brewers he has with him while travelling (TravelKitSection). The server
+  // reads the stored kit itself; here it narrows the method list, preselects
+  // the packed grinder and drops a lock on a brewer that stayed at home.
+  const [kit, setKit] = useState<TravelKit | null>(null);
+  const handleKit = useCallback(
+    (stored: TravelKit | null, changed: boolean) => {
+      const now = activeKit(stored);
+      setKit(now);
+      if (!now) return;
+      const cur = (useFlowStore.getState().draft.context || {}) as Partial<SessionContext>;
+      const patch: Partial<SessionContext> = {};
+      if (now.grinder && (changed || !cur.grinder)) patch.grinder = now.grinder;
+      if (cur.preferredMethod && !isPacked(now, cur.preferredMethod)) patch.preferredMethod = "";
+      if (Object.keys(patch).length) setContext({ ...cur, ...patch } as SessionContext);
+    },
+    [setContext],
+  );
 
   // Sync local grinder selection with whatever lands in ctx (rehydrate
   // from store when the page is re-entered mid-session).
@@ -509,6 +529,9 @@ export default function LightStepContext() {
           </div>
         </Section>
 
+        {/* TRAVEL KIT — which brewers are in reach, for a set number of days. */}
+        <TravelKitSection onKit={handleKit} />
+
         {/* BREWING APPROACH — 2 cards + expanding method list (restored
             after Markus' /brew/preview feedback: "I'll choose" had
             nothing to actually choose). When "ill-choose" is active,
@@ -560,7 +583,7 @@ export default function LightStepContext() {
             }`}
           >
             <div className="flex flex-col gap-2">
-              {METHODS.map((m) => {
+              {METHODS.filter((m) => isPacked(kit, m.id)).map((m) => {
                 const selected = ctx.preferredMethod === m.id;
                 return (
                   <button

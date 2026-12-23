@@ -13,7 +13,7 @@
 import { applyTimelineToSteps, composeTimeline } from "@/lib/brew/composeTimeline";
 import type { CompactCoffee } from "@/lib/claude/coffeeLibrary";
 import { reconcileWaterToPourPlan } from "@/lib/claude/recipeFidelity";
-import { ALL_RECIPES, formatRecipeForPrompt } from "@/lib/knowledge/recipes";
+import { ALL_RECIPES, formatRecipeForPrompt, type BrewerType } from "@/lib/knowledge/recipes";
 import { recipeIndexLine } from "@/lib/chat/recipeLookup";
 import { buildTodaysAngles, selectTodaysAngles } from "@/lib/chat/todaysAngles";
 import type { BrewRecipe, Session } from "@/lib/types/session";
@@ -82,11 +82,11 @@ export function recipeLibraryBlock(): string {
  * per turn (it rotates daily), ≤ MAX_BAGS × ANGLES_PER_BAG recipes, deduped.
  * Returns "" when nothing is in rotation.
  */
-export function buildRecipeShortlist(rotation: CompactCoffee[], daySeed: number): string {
-  const angles = buildTodaysAngles(rotation, daySeed);
+export function buildRecipeShortlist(rotation: CompactCoffee[], daySeed: number, atHome?: ReadonlySet<BrewerType>): string {
+  const angles = buildTodaysAngles(rotation, daySeed, atHome);
   if (!angles) return "";
   const seen = new Set<string>();
-  const rs = selectTodaysAngles(rotation, daySeed)
+  const rs = selectTodaysAngles(rotation, daySeed, atHome)
     .flatMap((b) => b.recipes)
     .filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
   if (rs.length === 0) return angles;

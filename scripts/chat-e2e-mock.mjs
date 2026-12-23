@@ -135,6 +135,10 @@ const SCENARIOS = {
   ],
   // start_brew beside a data tool must be vetted like any other.
   "mixed-bypass": [lookupAndBrewBlock(BROKEN_RECIPE), startBrewBlock(GOOD_RECIPE, "korrigiert")],
+  // Travel kit (2026-12-23): only the Clever is packed; the Orea pill goes back
+  // once, and stays off when the model insists.
+  "not-packed": [startBrewBlock({ ...GOOD_RECIPE, grindSize: "28 clicks" }), startBrewBlock({ ...GOOD_RECIPE, grindSize: "28 clicks" }, "noch mal")],
+  "not-packed-but-named": [startBrewBlock({ ...GOOD_RECIPE, grindSize: "28 clicks" })],
   // An emoji whose surrogate pair is deliberately split across two deltas.
   emoji: [{ kind: "text", chunks: ["Ha, völlig berechtigt", "! \ud83d", "\ude04 Nimm den Orea."] }],
 };
@@ -354,6 +358,28 @@ try {
     const brew = r.actions.find((a) => a.destination === "start_brew");
     check("the Brew button is offered", !!brew);
     check("the recipe is untouched", brew?.recipe?.targetTimeSec === GOOD_CLOCK && brew?.recipe?.grindSize === "398°");
+  }
+
+  // ── 3b. Travel kit: brewers that stayed at home ────────────────────────────
+  console.log("\nSCENARIO not-packed — a travel kit with only the Clever and the Comandante");
+  {
+    const kitCall = (method, body) =>
+      fetch(`${BASE}/api/travel-kit`, { method, headers: { "content-type": "application/json", cookie }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const put = await kitCall("PUT", { brewers: ["clever"], grinder: "Comandante C40", days: 2 });
+    check("the kit is stored", put.ok, `status=${put.status}`);
+    try {
+      const r = await chat(cookie, "not-packed", "Lush Lemons Rezept bitte. 450ml.");
+      const system = JSON.stringify(r.control.received[0]?.system ?? "");
+      check("the model is told what is packed", /Travel kit/.test(system) && /Brewers: Clever Dripper\. Grinder: Comandante C40 only/.test(system));
+      const msg = r.control.received[1]?.messages?.at(-1)?.content?.find?.((b) => b.type === "tool_result")?.content ?? "";
+      check("a recipe on a brewer at home goes back once", r.control.calls === 2 && /does not have the Orea/.test(msg), msg.slice(0, 160));
+      check("and gets no Brew button if it comes back", !r.actions.some((a) => a.destination === "start_brew"));
+      const named = await chat(cookie, "not-packed-but-named", "Lush Lemons auf der Orea bitte. 450ml.");
+      check("a brewer he names himself is his call (and the packed grinder's clicks pass)",
+        named.control.calls === 1 && named.actions.some((a) => a.destination === "start_brew"), `calls=${named.control.calls}`);
+    } finally {
+      await kitCall("DELETE");
+    }
   }
 
   // ── 4. Emoji never reach the client ────────────────────────────────────────
