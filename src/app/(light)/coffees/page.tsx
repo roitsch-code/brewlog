@@ -163,7 +163,7 @@ export default function CoffeesPage() {
     // recipes per coffee). Never blocks the visible list.
     Promise.all([
       coffeesP,
-      fetch("/api/sessions?limit=300", { cache: "no-store" })
+      fetch("/api/sessions?all=true", { cache: "no-store" })
         .then((r) => (r.ok ? (r.json() as Promise<Session[]>) : []))
         .catch((): Session[] => []),
     ])
