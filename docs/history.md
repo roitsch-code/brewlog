@@ -8,6 +8,12 @@
 
 ### ✅ Done
 
+#### 2026-12-24 — "Rated brews" stopped at 300
+- **Reported (owner, screenshot of /taste):** "Stoppt der Zähler bei 300?"
+- **Cause (read in code):** /taste fetched `/api/sessions?limit=300` and counted what came back; the route caps `limit` at 300 as well. From then on every new brew pushed the oldest one out of the count, the average, the flavor wheel and "What works for you", under the label "All time". `/coffees` filled the offline cache from the same capped feed.
+- **Shipped:** `GET /api/sessions?all=true` (no cap), used by both pages. Tripwire: `tests/smoke/taste-count-e2e.mjs` puts 320 rated brews in the DB and reads the number off the page.
+- **Not changed, open (owner decision):** the general coach, /recommend, the greeting and `sessions/previous` read the newest 400 brews — not reached yet as far as the repo shows, same silent cut-off once it is.
+
 #### 2026-12-23 — a travel kit instead of typing "only Clever, V60, Orea" on every brew
 - **Asked (owner):** "For the next 5 days I only have clever dripper, v60 and orea v4 wide with all 4 bottoms with me. Can we somehow make a 5 day tune, so i don't have to write it in the open text field in the recipe setup?" Decided by him: a reusable kit (not a one-off window in code), Comandante as the packed grinder.
 - **Shipped:** "Brewers with me" on the Context step: pack brewers + grinder + days once; stored in `preferences` (`travel-kit`), ends by itself after its last Düsseldorf day, "Back home" ends it early, the next kit starts from the last one. Before a first kit the editor is prefilled with this trip. Read by /recommend, the deck, the chat, the greeting, the Fresh strip and the skipped-candidate pill.

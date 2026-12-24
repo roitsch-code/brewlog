@@ -204,6 +204,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(rows.map(rowToSession));
     }
 
+    // The whole diary. For readers that claim "all time" (/taste) or look every
+    // coffee's brews up in the feed (the offline cache) — a capped list there
+    // freezes the count and silently drops the oldest brews.
+    if (url.searchParams.get("all") === "true") {
+      const base = db.select().from(sessions).orderBy(desc(sessions.createdAtMs));
+      const rows = modeFilter ? await base.where(modeFilter) : await base;
+      return NextResponse.json(rows.map(rowToSession));
+    }
+
     const rawLimit = Number(url.searchParams.get("limit") || "50");
     const limit = Math.min(Math.max(1, rawLimit), 300);
     const base = db.select().from(sessions).orderBy(desc(sessions.createdAtMs)).limit(limit);

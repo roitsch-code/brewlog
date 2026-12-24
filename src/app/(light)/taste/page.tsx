@@ -178,7 +178,7 @@ export default function TastePage() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
 
-    fetch("/api/sessions?limit=300", { cache: "no-store", signal: controller.signal })
+    fetch("/api/sessions?all=true", { cache: "no-store", signal: controller.signal })
       .then(r => r.json())
       .then((sessions: Session[]) => {
         const list = Array.isArray(sessions) ? sessions : [];
