@@ -196,7 +196,8 @@ function detectRatingBehaviorMismatch(sessions: Session[]): RatingBehaviorMismat
     return r >= 4 && wouldAgain === false;
   });
   if (highButNo.length >= 1) {
-    const names = Array.from(new Set(highButNo.map(s => coffeeKey(s)))).join(", ");
+    const all = Array.from(new Set(highButNo.map(s => coffeeKey(s))));
+    const names = all.slice(0, 20).join(", ") + (all.length > 20 ? ` and ${all.length - 20} more` : "");
     results.push({
       description: "high-rated sessions where you said you would not brew again",
       evidence: `${highButNo.length} session${highButNo.length > 1 ? "s" : ""}: ${names}`,

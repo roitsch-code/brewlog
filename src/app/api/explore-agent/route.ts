@@ -10,7 +10,7 @@ import { daySeedFor } from "@/lib/chat/todaysAngles";
 import { lookupRecipe } from "@/lib/chat/recipeLookup";
 
 const LookupRecipeInput = z.object({ query: z.string().min(1) });
-import { loadRecentSessions } from "@/lib/claude/sessionCorpus";
+import { loadDiary, loadRecentSessions } from "@/lib/claude/sessionCorpus";
 import { buildChatMeasuredBlock } from "@/lib/chat/measuredContext";
 import type { CompactCoffee } from "@/lib/claude/coffeeLibrary";
 import { getRoasterPrior, formatRoasterPriorForPrompt } from "@/lib/roasters/priors";
@@ -497,7 +497,9 @@ export async function POST(req: NextRequest) {
     let clockSessions: Session[] | null = null;
     const sessionsForClock = async (): Promise<Session[]> => {
       if (clockSessions) return clockSessions;
-      clockSessions = await loadRecentSessions(150).catch(() => corpusSessions);
+      // The same diary /recommend reads, so both compose the same clock.
+      const diary = await loadDiary();
+      clockSessions = diary.length > 0 ? diary : corpusSessions;
       return clockSessions;
     };
 

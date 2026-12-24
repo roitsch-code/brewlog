@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/requireAuth";
-import { loadRecentSessions } from "@/lib/claude/sessionCorpus";
+import { and, desc, eq, or, sql } from "drizzle-orm";
+import { db } from "@/lib/db/client";
+import { sessions as sessionsTable } from "@/lib/db/schema";
+import { rowToSession } from "@/lib/db/helpers";
 import { pickPreviousBrew } from "@/lib/brew/previousBrew";
 import { loadActiveKit } from "@/lib/travel/loadTravelKit";
 import { isPacked } from "@/lib/travel/travelKit";
@@ -25,7 +28,18 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ previous: null, ratings: [], count: 0 });
   }
   try {
-    const [sessions, kit] = await Promise.all([loadRecentSessions(400), loadActiveKit()]);
+    // Only this coffee's brews, however old. The WHERE is wider than
+    // sameCoffee() on purpose; pickPreviousBrew decides.
+    const c = sessionsTable.coffee;
+    const mine = or(
+      coffeeId ? sql`${c}->>'coffeeId' = ${coffeeId}` : undefined,
+      name ? sql`lower(btrim(${c}->>'name')) = lower(${name})` : undefined,
+    );
+    const [rows, kit] = await Promise.all([
+      db.select().from(sessionsTable).where(and(eq(sessionsTable.mode, "home"), mine)).orderBy(desc(sessionsTable.createdAtMs)),
+      loadActiveKit(),
+    ]);
+    const sessions = rows.map(rowToSession);
     const previous = pickPreviousBrew(sessions, { coffeeId, roaster, name });
     // "Try the one you skipped" starts the timer directly — never on a brewer
     // that stayed at home (travelKit.ts).

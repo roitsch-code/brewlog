@@ -1,12 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
-import type { Session } from "@/lib/types/session";
-import {
-  buildContextInsights,
-  type ContextInsightsResult,
-} from "@/lib/taste/brewContextInsights";
-import { SCA_CATEGORIES, flavorCategory } from "@/lib/constants/scaFlavorWheel";
+import type { ContextInsightsResult } from "@/lib/taste/brewContextInsights";
+import type { TasteStats } from "@/lib/taste/tasteStats";
 import FlavorWheel from "@/components/ui/FlavorWheel";
 import CoffeeBeanGlow from "@/components/ui/light/CoffeeBeanGlow";
 import NavigationOverlay from "@/components/ui/light/NavigationOverlay";
@@ -52,115 +48,10 @@ interface InsightItem {
   source: string;
 }
 
-interface TasteStats {
-  radarData: { label: string; value: number }[];
-  topFlavors: { name: string; count: number }[];
-  bodyDist: Record<string, number>;
-  acidityDist: Record<string, number>;
-  topOrigins: { name: string; avg: number; count: number }[];
-  topProcesses: { name: string; avg: number; count: number }[];
-  topMethods: { name: string; avg: number; count: number }[];
-  avgRating: number;
-  ratingTrend: { label: string; avg: number }[];
-  totalSessions: number;
-}
-
-function computeStats(sessions: Session[]): TasteStats {
-  const rated = sessions.filter(s => s.result?.rating);
-  const totalSessions = rated.length;
-
-  const categoryCount: Record<string, number> = {};
-  const flavorCount: Record<string, number> = {};
-
-  rated.forEach(s => {
-    const notes = s.result?.flavorNotes || [];
-    notes.forEach(note => {
-      flavorCount[note] = (flavorCount[note] || 0) + 1;
-      const cat = flavorCategory(note);
-      if (cat) categoryCount[cat] = (categoryCount[cat] || 0) + 1;
-    });
-  });
-
-  const maxCat = Math.max(1, ...Object.values(categoryCount));
-  const radarData = SCA_CATEGORIES.map(cat => ({
-    label: cat,
-    value: Math.round(((categoryCount[cat] || 0) / maxCat) * 100),
-  }));
-
-  const topFlavors = Object.entries(flavorCount)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 8)
-    .map(([name, count]) => ({ name, count }));
-
-  const bodyDist: Record<string, number> = {};
-  const acidityDist: Record<string, number> = {};
-  rated.forEach(s => {
-    if (s.result?.body) bodyDist[s.result.body] = (bodyDist[s.result.body] || 0) + 1;
-    if (s.result?.acidity) acidityDist[s.result.acidity] = (acidityDist[s.result.acidity] || 0) + 1;
-  });
-
-  const originData: Record<string, { sum: number; count: number }> = {};
-  const processData: Record<string, { sum: number; count: number }> = {};
-  const methodData: Record<string, { sum: number; count: number }> = {};
-
-  rated.forEach(s => {
-    const r = s.result!.rating;
-    if (s.coffee?.origin) {
-      const k = s.coffee.origin;
-      originData[k] = originData[k] || { sum: 0, count: 0 };
-      originData[k].sum += r; originData[k].count += 1;
-    }
-    if (s.coffee?.process) {
-      const k = s.coffee.process;
-      processData[k] = processData[k] || { sum: 0, count: 0 };
-      processData[k].sum += r; processData[k].count += 1;
-    }
-    const method = s.brew?.methodUsed || s.recommendation?.primaryMethod;
-    if (method) {
-      methodData[method] = methodData[method] || { sum: 0, count: 0 };
-      methodData[method].sum += r; methodData[method].count += 1;
-    }
-  });
-
-  const toRanked = (d: Record<string, { sum: number; count: number }>) =>
-    Object.entries(d)
-      .filter(([, v]) => v.count >= 1)
-      .map(([name, v]) => ({ name, avg: Math.round((v.sum / v.count) * 10) / 10, count: v.count }))
-      .sort((a, b) => b.avg - a.avg)
-      .slice(0, 4);
-
-  const topOrigins = toRanked(originData);
-  const topProcesses = toRanked(processData);
-  const topMethods = toRanked(methodData);
-
-  const avgRating = totalSessions > 0
-    ? Math.round((rated.reduce((sum, s) => sum + (s.result?.rating || 0), 0) / totalSessions) * 10) / 10
-    : 0;
-
-  const byMonth: Record<string, { sum: number; count: number }> = {};
-  rated.forEach(s => {
-    const d = (s as Session & { createdAtMs?: number }).createdAtMs
-      ? new Date((s as Session & { createdAtMs?: number }).createdAtMs!)
-      : new Date(s.createdAt);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    byMonth[key] = byMonth[key] || { sum: 0, count: 0 };
-    byMonth[key].sum += s.result!.rating;
-    byMonth[key].count += 1;
-  });
-  const ratingTrend = Object.entries(byMonth)
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .slice(-6)
-    .map(([key, v]) => ({
-      label: new Date(key + "-01").toLocaleDateString("en", { month: "short", year: "2-digit" }),
-      avg: Math.round((v.sum / v.count) * 10) / 10,
-    }));
-
-  return { radarData, topFlavors, bodyDist, acidityDist, topOrigins, topProcesses, topMethods, avgRating, ratingTrend, totalSessions };
-}
-
 export default function TastePage() {
   const [stats, setStats] = useState<TasteStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // All non-terminal insights returned by the server. The queue mixes
   // 'new' and 'trying' rows: 'trying' (saved-to-try) is pinned to the
@@ -178,14 +69,14 @@ export default function TastePage() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
 
-    fetch("/api/sessions?all=true", { cache: "no-store", signal: controller.signal })
-      .then(r => r.json())
-      .then((sessions: Session[]) => {
-        const list = Array.isArray(sessions) ? sessions : [];
-        setStats(computeStats(list));
-        setContext(buildContextInsights(list));
+    // Counted on the server over the whole diary; only the result travels.
+    fetch("/api/taste-stats", { cache: "no-store", signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then((d: { stats: TasteStats; context: ContextInsightsResult }) => {
+        setStats(d.stats);
+        setContext(d.context);
       })
-      .catch(() => setStats(computeStats([])))
+      .catch(() => setLoadFailed(true))
       .finally(() => { clearTimeout(timer); setLoading(false); });
 
     return () => { clearTimeout(timer); controller.abort(); };
@@ -289,8 +180,8 @@ export default function TastePage() {
           <svg className="w-12 h-12 text-light-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.5V21M7.5 9V21M12 6v15M16.5 10.5V21M21 7.5V21" />
           </svg>
-          <p className="font-fraunces text-2xl text-light-foreground">No data yet</p>
-          <p className="text-light-muted-foreground text-sm">Log and rate a few brews to see your taste profile.</p>
+          <p className="font-fraunces text-2xl text-light-foreground">{loadFailed ? "Out of reach" : "No data yet"}</p>
+          <p className="text-light-muted-foreground text-sm">{loadFailed ? "Your brews are safe. Reopen this page to load them." : "Log and rate a few brews to see your taste profile."}</p>
         </div>
         <NavigationOverlay open={menuOpen} onClose={() => setMenuOpen(false)} />
       </div>

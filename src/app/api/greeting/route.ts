@@ -7,7 +7,7 @@ import { db } from "@/lib/db/client";
 import { sessions, insights as insightsTable } from "@/lib/db/schema";
 import { and, desc, isNull, lte, ne, or } from "drizzle-orm";
 import { rowToSession } from "@/lib/db/helpers";
-import { loadRecentSessions } from "@/lib/claude/sessionCorpus";
+import { loadDiary } from "@/lib/claude/sessionCorpus";
 import {
   buildContextInsights,
   formatContextFindingsForGreeting,
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
       // The full rated corpus, for the measured-contrast finding. Same window
       // the coach reads — a contrast is only worth stating if it held up over
       // the whole log, not over the last handful of brews.
-      loadRecentSessions(400).catch(() => []),
+      loadDiary(),
       loadActiveKit(),
     ]);
     const recentSessions = (recentRows as unknown[]).map((row) =>

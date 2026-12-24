@@ -204,9 +204,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(rows.map(rowToSession));
     }
 
-    // The whole diary. For readers that claim "all time" (/taste) or look every
-    // coffee's brews up in the feed (the offline cache) — a capped list there
-    // freezes the count and silently drops the oldest brews.
+    // The whole diary. No screen asks for it any more (/api/taste-stats and
+    // /api/coffees/brewable answer from the server); it stays for an installed
+    // PWA still running the 2026-12-24 bundle.
     if (url.searchParams.get("all") === "true") {
       const base = db.select().from(sessions).orderBy(desc(sessions.createdAtMs));
       const rows = modeFilter ? await base.where(modeFilter) : await base;

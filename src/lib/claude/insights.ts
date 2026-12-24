@@ -8,10 +8,11 @@
  * COACH INSIGHTS block, and /greeting's COACH SIGNAL.
  *
  * Pipeline:
- *   1. Load all rated sessions (single indexed query).
+ *   1. Load all rated sessions, no window.
  *   2. Count the technique/habit/preference evidence (techniqueSummary.ts),
  *      build brew signatures, run extractor + pattern detection.
- *   3. Serialise all of it into the prompt as evidence, with the coach's own
+ *   3. Serialise all of it into the prompt as evidence (single brews only for
+ *      the newest COACH_BREW_LINES), with the coach's own
  *      earlier rows and the user's verdicts on them (coachPriors.ts).
  *   4. The coach model writes 4–7 insights (observation + tip, one sentence
  *      each, REAL counts required).
@@ -22,10 +23,10 @@
  * prompt change regenerates once without waiting for the next brew.
  */
 import { randomUUID } from "crypto";
-import { desc, gte, inArray } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { insights, sessions } from "@/lib/db/schema";
-import { rowToSession } from "@/lib/db/helpers";
+import { insights } from "@/lib/db/schema";
+import { queryDiary } from "./sessionCorpus";
 import type { InsightRow } from "@/lib/db/schema";
 import type { Session } from "@/lib/types/session";
 import { parseClaudeJson, z } from "./parseJson";
@@ -274,6 +275,9 @@ export function serialiseSessionForCoach(s: Session): string {
   return `- ${parts.join(" · ")}`;
 }
 
+/** Per-coffee pattern lists grow with the library; the newest rows are enough. */
+const MAX_PATTERN_ROWS = 20;
+
 function formatPatternAnalysis(p: PatternAnalysis): string {
   const lines: string[] = [];
   lines.push(`Sessions analysed: ${p.sessionCount}`);
@@ -283,27 +287,27 @@ function formatPatternAnalysis(p: PatternAnalysis): string {
   }
   if (p.oscillation.length > 0) {
     lines.push("Grind/temp oscillations:");
-    p.oscillation.forEach((o) => lines.push(`  - ${o.coffee}: ${o.direction}`));
+    p.oscillation.slice(0, MAX_PATTERN_ROWS).forEach((o) => lines.push(`  - ${o.coffee}: ${o.direction}`));
   }
   if (p.returnPatterns.length > 0) {
     lines.push("Recurring-complaint returns:");
-    p.returnPatterns.forEach((r) =>
+    p.returnPatterns.slice(0, MAX_PATTERN_ROWS).forEach((r) =>
       lines.push(`  - ${r.entity} (${r.entityType}) gap=${r.gapDays}d shared=${r.recurringComplaints.join(",")}`),
     );
   }
   if (p.ratingBehaviorMismatch.length > 0) {
     lines.push("Rating-behaviour mismatches:");
-    p.ratingBehaviorMismatch.forEach((m) => lines.push(`  - ${m.description} (${m.evidence})`));
+    p.ratingBehaviorMismatch.slice(0, MAX_PATTERN_ROWS).forEach((m) => lines.push(`  - ${m.description} (${m.evidence})`));
   }
   if (p.craftVsFitDivergence.length > 0) {
     lines.push("Craft-vs-fit divergences:");
-    p.craftVsFitDivergence.forEach((c) =>
+    p.craftVsFitDivergence.slice(0, MAX_PATTERN_ROWS).forEach((c) =>
       lines.push(`  - ${c.coffeeName}: craft=${c.craft} fit=${c.fit} rating=${c.rating}`),
     );
   }
   if (p.occasionDependentPreference.length > 0) {
     lines.push("Occasion-dependent preferences:");
-    p.occasionDependentPreference.forEach((o) =>
+    p.occasionDependentPreference.slice(0, MAX_PATTERN_ROWS).forEach((o) =>
       lines.push(`  - ${o.coffee}: ${o.occasionA}=${o.avgA}★ vs ${o.occasionB}=${o.avgB}★`),
     );
   }
@@ -357,6 +361,58 @@ export interface GenerateInsightsResult {
   latestSessionMs: number;
 }
 
+/** How many brews the coach reads line by line. The counted evidence covers
+ *  the whole diary; the wording of single brews only the newest ones, so the
+ *  prompt — and the wait — stops growing with the log (owner, 2026-12-24). */
+export const COACH_BREW_LINES = 150;
+
+/** The coach's user message. `sessionList` = every rated brew, newest first. */
+export function buildCoachUserMessage(
+  sessionList: Session[],
+  existing: Pick<InsightRow, "observation" | "suggestion" | "status" | "source" | "createdAt">[],
+): string {
+  const signatures = buildSignatures(sessionList);
+  const extractorOutput = extract(signatures, {});
+  const patternOutput = detectPatterns(sessionList);
+  const aggregates = buildCoffeeAggregates(sessionList);
+
+  const promptSections = [
+    sessionList.length > COACH_BREW_LINES
+      ? `Brew log — ${sessionList.length} rated sessions in total. The newest ${COACH_BREW_LINES} are listed here, most recent first. The evidence sections after the list are counted over all ${sessionList.length}. If you count brews from the list yourself, say "in your last ${COACH_BREW_LINES} brews".`
+      : `Brew log — ${sessionList.length} rated sessions, most recent first.`,
+    sessionList.slice(0, COACH_BREW_LINES).map(serialiseSessionForCoach).join("\n"),
+    "",
+    // The general coach's evidence: pour steadiness and pace, timing against
+    // the plan, recipe adherence, blame, and rating by attribute across bags —
+    // all counted, never estimated (techniqueSummary.ts).
+    formatTechniqueSummary(sessionList),
+    "",
+    "── Structured analysis ──",
+    serialiseForEscher(extractorOutput),
+    "",
+    formatPatternAnalysis(patternOutput),
+    "",
+    formatCoffeeAggregates(aggregates),
+    "",
+    // The coach's own earlier rows with the user's verdicts (coachPriors.ts).
+    // Without this a rejected insight came back reworded as `new`, and a
+    // confirmed one was neither built on nor kept out of the way.
+    formatPriorInsightsForCoach(
+      existing.map((r) => ({
+        observation: r.observation,
+        suggestion: r.suggestion,
+        status: r.status,
+        source: r.source,
+        createdAt: r.createdAt,
+      })),
+    ),
+    "",
+    "Write 4–7 insights about this person's technique, habits and taste now — none about a single coffee. JSON only.",
+  ];
+
+  return promptSections.join("\n");
+}
+
 /**
  * Idempotent entry point used by /api/insights and the Taste Profile page.
  * Returns the active insight rows; only calls Opus when the corpus has
@@ -364,18 +420,9 @@ export interface GenerateInsightsResult {
  * insights exist yet).
  */
 export async function getOrGenerateInsights(): Promise<GenerateInsightsResult> {
-  // 1. Load the rated session corpus. The window has to sit ABOVE the actual
-  // brew count or the coach silently reasons about a subset — at 184 logged
-  // brews the old 150 cap hid the earliest ~34, which is where the long-run
-  // patterns it exists to find actually live.
-  const sinceMs = Date.now() - 1000 * 60 * 60 * 24 * 365 * 2; // 2-year window
-  const rows = await db
-    .select()
-    .from(sessions)
-    .where(gte(sessions.createdAtMs, sinceMs))
-    .orderBy(desc(sessions.createdAtMs))
-    .limit(400);
-  const sessionList = rows.map(rowToSession).filter((s) => s.result?.rating != null);
+  // 1. Load EVERY rated session. A window here makes the coach reason about a
+  // subset without knowing it (150 and then 400 were both outgrown).
+  const sessionList = (await queryDiary()).filter((s) => s.result?.rating != null);
 
   const corpusLatest = latestSessionMs(sessionList);
 
@@ -409,46 +456,7 @@ export async function getOrGenerateInsights(): Promise<GenerateInsightsResult> {
     };
   }
 
-  // 4. Build the structured analysis evidence.
-  const signatures = buildSignatures(sessionList);
-  const extractorOutput = extract(signatures, {});
-  const patternOutput = detectPatterns(sessionList);
-  const aggregates = buildCoffeeAggregates(sessionList);
-
-  // 5. Compose the Opus prompt.
-  const promptSections = [
-    `Brew log — ${sessionList.length} rated sessions, most recent first.`,
-    sessionList.map(serialiseSessionForCoach).join("\n"),
-    "",
-    // The general coach's evidence: pour steadiness and pace, timing against
-    // the plan, recipe adherence, blame, and rating by attribute across bags —
-    // all counted, never estimated (techniqueSummary.ts).
-    formatTechniqueSummary(sessionList),
-    "",
-    "── Structured analysis ──",
-    serialiseForEscher(extractorOutput),
-    "",
-    formatPatternAnalysis(patternOutput),
-    "",
-    formatCoffeeAggregates(aggregates),
-    "",
-    // The coach's own earlier rows with the user's verdicts (coachPriors.ts).
-    // Without this a rejected insight came back reworded as `new`, and a
-    // confirmed one was neither built on nor kept out of the way.
-    formatPriorInsightsForCoach(
-      existing.map((r) => ({
-        observation: r.observation,
-        suggestion: r.suggestion,
-        status: r.status,
-        source: r.source,
-        createdAt: r.createdAt,
-      })),
-    ),
-    "",
-    "Write 4–7 insights about this person's technique, habits and taste now — none about a single coffee. JSON only.",
-  ];
-
-  const userMessage = promptSections.join("\n");
+  const userMessage = buildCoachUserMessage(sessionList, existing);
 
   // 6. Coach model call. Multivariate reasoning, not summarisation — Haiku
   // flattens. Routes through coachProvider (Mistral Large when the coach key
