@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { generateRecommendation, type RecommendInsight } from "@/lib/claude/recommend";
 import { buildEscherTerrain } from "@/lib/claude/escher";
 import { db } from "@/lib/db/client";
-import { loadRecentSessions } from "@/lib/claude/sessionCorpus";
+import { loadDiary } from "@/lib/claude/sessionCorpus";
 import { coffees, preferences as preferencesTable, roasters, insights as insightsTable } from "@/lib/db/schema";
 import { canonicalRoasterSlug } from "@/lib/roasters/priors";
 import type { UserPreferences } from "@/lib/types/preferences";
@@ -177,8 +177,8 @@ export async function runRecommendation(
   // Run DB roaster lookup, corpus + Escher terrain, coffee-history lookup, and
   // multivariate coach insights in parallel — saves 3–5s vs sequential.
   //
-  // The corpus read belongs INSIDE this block, not in front of it: it is a
-  // 400-row query, and putting it on the critical path adds its full latency
+  // The corpus read belongs INSIDE this block, not in front of it: it reads
+  // the whole diary, and putting it on the critical path adds its full latency
   // to every recipe the user waits for. Escher is the only consumer that needs
   // the sessions, so it chains off the same branch instead of blocking the
   // other three lookups.
@@ -208,11 +208,12 @@ export async function runRecommendation(
     // client's array: the client used to POST its last 100 sessions with every
     // request, which capped what the recommender could learn from (184 brews
     // logged, 84 invisible) AND put the whole payload on the wire. Timing
-    // calibration and method rotation scan this list, so the window matters
-    // most for the brewers used least often — their handful of samples is
-    // exactly what falls off the end of a short window.
+    // calibration and method rotation scan this list, so there is no window:
+    // the brewers used least often would lose their handful of samples first.
+    // The prompt stays the same size however long the diary gets
+    // (tests/dataflow/unbounded-diary.test.mjs).
     (async () => {
-      const loaded = await loadRecentSessions(400);
+      const loaded = await loadDiary();
       const sessions = loaded.length > 0 ? loaded : pastSessions || [];
       const terrain =
         sessions.length >= 3

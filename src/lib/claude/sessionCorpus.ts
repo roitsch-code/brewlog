@@ -1,8 +1,8 @@
-import { desc } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { sessions } from "@/lib/db/schema";
 import { rowToSession } from "@/lib/db/helpers";
-import type { Session } from "@/lib/types/session";
+import type { BrewLog, Recommendation, Session } from "@/lib/types/session";
 
 /**
  * Server-side read of the most recent brews.
@@ -28,6 +28,49 @@ export async function loadRecentSessions(limit = 20): Promise<Session[]> {
     return rows.map(rowToSession);
   } catch (err) {
     console.error("loadRecentSessions error:", err);
+    return [];
+  }
+}
+
+/**
+ * The WHOLE diary, newest first — for everything that COUNTS or CALCULATES
+ * (stats, measured grind / pace / drawdown, own references, the coach's
+ * evidence). No row limit: a window here silently forgets the oldest brews,
+ * and the brewers he uses least lose their few measurements first.
+ *
+ * What stays bounded is what makes him wait: the text sent to a model and the
+ * bytes sent to the phone. So a caller of this turns it into a fixed-size
+ * result; it never serialises the list itself. The three fields only screens
+ * draw (the scale curve, the deck lines, the old terrain prose) stay in the DB.
+ *
+ * Throws on a DB error; `loadDiary` is the forgiving form.
+ */
+export async function queryDiary(): Promise<Session[]> {
+  const rows = await db
+    .select({
+      id: sessions.id,
+      type: sessions.type,
+      mode: sessions.mode,
+      createdAt: sessions.createdAt,
+      createdAtMs: sessions.createdAtMs,
+      coffee: sessions.coffee,
+      place: sessions.place,
+      context: sessions.context,
+      recommendation: sql<Recommendation | null>`${sessions.recommendation} - 'insights' - 'terrain'`,
+      brew: sql<BrewLog | null>`${sessions.brew} #- '{flowAnalysis,samples}'`,
+      result: sessions.result,
+    })
+    .from(sessions)
+    .orderBy(desc(sessions.createdAtMs));
+  return rows.map(rowToSession);
+}
+
+/** `queryDiary`, or [] on any failure — the caller falls back or says less. */
+export async function loadDiary(): Promise<Session[]> {
+  try {
+    return await queryDiary();
+  } catch (err) {
+    console.error("loadDiary error:", err);
     return [];
   }
 }

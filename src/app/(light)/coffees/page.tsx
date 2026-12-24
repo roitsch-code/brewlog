@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import type { Coffee } from "@/lib/types/coffee";
-import type { CoffeeIdentity, Session } from "@/lib/types/session";
+import type { CoffeeIdentity } from "@/lib/types/session";
 import type { DripBag } from "@/lib/types/dripBag";
 import StarRating from "@/components/ui/light/StarRating";
 import NavigationOverlay from "@/components/ui/light/NavigationOverlay";
@@ -159,15 +159,12 @@ export default function CoffeesPage() {
       .then((count) => { if (!cancelled && count?.total != null) setTotalSessions(count.total); })
       .catch(() => {});
 
-    // Warm the offline re-brew cache in the background (full feed → top-2
-    // recipes per coffee). Never blocks the visible list.
-    Promise.all([
-      coffeesP,
-      fetch("/api/sessions?all=true", { cache: "no-store" })
-        .then((r) => (r.ok ? (r.json() as Promise<Session[]>) : []))
-        .catch((): Session[] => []),
-    ])
-      .then(([data, sessions]) => cacheBrewableLibrary(data, sessions))
+    // Warm the offline re-brew cache in the background (≤2 recipes per coffee,
+    // picked on the server). Never blocks the visible list; a failed answer
+    // leaves the previous cache alone.
+    fetch("/api/coffees/brewable", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error(); return r.json() as Promise<BrewableCoffee[]>; })
+      .then(cacheBrewableLibrary)
       .catch(() => {});
 
     return () => { cancelled = true; };

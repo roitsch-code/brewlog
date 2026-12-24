@@ -8,11 +8,18 @@
 
 ### ✅ Done
 
+#### 2026-12-24 — count everything, bound the wait
+- **Asked (owner):** "Die Zähler können ja bis unendlich gehen aber die Auswirkungen beschränken, weil es sonst zu viel Delay gibt." After #669 the next silent cut-off was 400 brews (coach, /recommend, greeting, "last time"), and `/taste` + `/coffees` downloaded the whole diary to the phone.
+- **Shipped:** `loadDiary()` / `queryDiary()` = every brew, minus the fields only screens draw. /recommend, the coach's counted evidence, the greeting and the chat's clock (was 150, so it could differ from /recommend's) read it; "last time with this coffee" queries only that coffee's brews. The coach reads single brews line by line only for the newest 150 and is told so; its per-coffee pattern lists are capped at 20 rows. `/api/taste-stats` and `/api/coffees/brewable` compute on the server. `/taste` says so when it cannot load instead of "No data yet".
+- **Measured in-session (synthetic data, local Postgres, dev server):** coach prompt 65.9k characters at 600 and at 5,000 brews; /recommend prompt 32.1k vs 31.9k, own work before the model call 38 ms vs 256 ms. 5,000 rows of ~22 KB: taste-stats 842 bytes in ~1.0–1.5 s, against 104 MB for the full download.
+- **NOT verified:** the coach's wording under the new header — unverified until its next regeneration (the first `/taste` open after the next rated brew). Production timing on the VPS.
+- **Left alone:** the café pages read the newest 200 outside brews and 200 visits.
+
 #### 2026-12-24 — "Rated brews" stopped at 300
 - **Reported (owner, screenshot of /taste):** "Stoppt der Zähler bei 300?"
 - **Cause (read in code):** /taste fetched `/api/sessions?limit=300` and counted what came back; the route caps `limit` at 300 as well. From then on every new brew pushed the oldest one out of the count, the average, the flavor wheel and "What works for you", under the label "All time". `/coffees` filled the offline cache from the same capped feed.
 - **Shipped:** `GET /api/sessions?all=true` (no cap), used by both pages. Tripwire: `tests/smoke/taste-count-e2e.mjs` puts 320 rated brews in the DB and reads the number off the page.
-- **Not changed, open (owner decision):** the general coach, /recommend, the greeting and `sessions/previous` read the newest 400 brews — not reached yet as far as the repo shows, same silent cut-off once it is.
+- **Left open here, closed by the entry above:** the 400-brew windows of the general coach, /recommend, the greeting and `sessions/previous`.
 
 #### 2026-12-23 — a travel kit instead of typing "only Clever, V60, Orea" on every brew
 - **Asked (owner):** "For the next 5 days I only have clever dripper, v60 and orea v4 wide with all 4 bottoms with me. Can we somehow make a 5 day tune, so i don't have to write it in the open text field in the recipe setup?" Decided by him: a reusable kit (not a one-off window in code), Comandante as the packed grinder.
