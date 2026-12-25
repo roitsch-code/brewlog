@@ -43,6 +43,11 @@ export async function loadRecentSessions(limit = 20): Promise<Session[]> {
  * result; it never serialises the list itself. The three fields only screens
  * draw (the scale curve, the deck lines, the old terrain prose) stay in the DB.
  *
+ * The CASE is load-bearing: brews from the Firestore import store an absent
+ * recommendation / brew as the JSON value `null`, not SQL NULL, and deleting a
+ * key from a JSON scalar is a Postgres ERROR. One such row failed the whole
+ * query, so /taste was unreachable and /recommend ran without history (12-24).
+ *
  * Throws on a DB error; `loadDiary` is the forgiving form.
  */
 export async function queryDiary(): Promise<Session[]> {
@@ -56,8 +61,8 @@ export async function queryDiary(): Promise<Session[]> {
       coffee: sessions.coffee,
       place: sessions.place,
       context: sessions.context,
-      recommendation: sql<Recommendation | null>`${sessions.recommendation} - 'insights' - 'terrain'`,
-      brew: sql<BrewLog | null>`${sessions.brew} #- '{flowAnalysis,samples}'`,
+      recommendation: sql<Recommendation | null>`CASE WHEN jsonb_typeof(${sessions.recommendation}) = 'object' THEN ${sessions.recommendation} - 'insights' - 'terrain' END`,
+      brew: sql<BrewLog | null>`CASE WHEN jsonb_typeof(${sessions.brew}) = 'object' THEN ${sessions.brew} #- '{flowAnalysis,samples}' END`,
       result: sessions.result,
     })
     .from(sessions)

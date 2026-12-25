@@ -24,6 +24,14 @@ const browser = await chromium.launch(
   process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
 );
 try {
+  // The Firestore import wrote absent fields as the JSON value null, not SQL
+  // NULL. One such row broke the whole diary query in production (2026-12-24).
+  await db.query(
+    `INSERT INTO sessions (id, type, mode, created_at, created_at_ms, coffee, place, context, recommendation, brew, result)
+     VALUES ('e2e-count-import', 'coffee', 'external', '2022-12-01', 1500000000000,
+             '{"roaster":"E2E","name":"Import","origin":"","process":"","aiExtracted":false}',
+             'null', 'null', 'null', 'null', '{"rating":4,"flavorNotes":[]}')`,
+  );
   // mode "external" keeps the seed out of every home-brew reader.
   await db.query(
     `INSERT INTO sessions (id, type, mode, created_at, created_at_ms, coffee, result)
