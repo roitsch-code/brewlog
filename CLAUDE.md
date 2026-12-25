@@ -28,7 +28,7 @@ The user runs this project from a phone, usually with no terminal. The thing to 
 When the owner asks whether everything works, the answer comes from THESE readouts, read in that session — never from memory, never "should be fine". A brewer vanishing from the recommendations (the Orea, 10-10 → 10-19, found by the owner, not by us) is the failure this exists to catch.
 
 1. **Pipelines:** the latest `deploy.yml` run on `main` incl. `smoke` + `verify-domain`, `ci.yml` on the latest PR, `backup-drill.yml` (last Monday), `migrate-on-push.yml` if a marker moved — each from its run/job endpoint.
-2. **Production readout:** bump `.github/recommend-logs-trigger` on a branch and read the branch run: recommend job errors, **BREWER MIX** (any `VANISHED` row = a defect to report and fix, not a footnote), the offered candidates, the OUTCOME LEDGER.
+2. **Production readout:** bump `.github/recommend-logs-trigger` on a branch and read the branch run: recommend job errors, **BREWER MIX** (any `VANISHED` row = a defect to report and fix, not a footnote), **DIARY** (any `loadDiary error` = /taste is down and /recommend runs without history), the offered candidates, the OUTCOME LEDGER.
 3. **Menu coverage:** `node --test tests/dataflow/brewer-menu.test.mjs` on `main` — EVERY owned brewer (each Orea bottom, each Origami filter on its own) has an entry on EVERY hot menu at 300 / 350 / 450 g, with no baseline file: a brewer missing from a menu is a red test, full stop (2026-10-19, `buildBrewerMenu`). A vessel smaller than the amount is a reach line on the menu, never an absence: the AeroPress above 230 ml reads "only a documented concentrate + bypass recipe whose published cup is within ±20 %", or — when the corpus has none (450 g today) — "no documented concentrate + bypass recipe publishes a cup near 450 g, so not for 450 g".
 4. **Report** green / red / unverified per line. A red line gets a fix in the same session.
 
@@ -266,6 +266,7 @@ Cause: the May 2026 calibration session reconstructed Hoffmann's 1-Cup from memo
 
 ### Database
 - **BEFORE any UPDATE/DELETE/migration: COUNT first.** Target rows by id or a precise condition; never reset a column broadly to fix one row; write migrations with a 0-row no-op and a >N-row abort.
+- **An absent JSONB field is SQL NULL or the JSON value `null`** (imported brews). A key-deleting operator (`-`, `#-`) on the latter is an ERROR that fails the whole query: guard with `jsonb_typeof(x) = 'object'`, and run any new SQL over the real rows (recommend-logs branch run) before merging.
 - JSONB for nested objects; `createdAt` + `createdAtMs`; upload paths start with `bags/` or `uploads/`; numerics inserted as `String()`.
 
 ### AI models
