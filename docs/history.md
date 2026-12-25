@@ -8,6 +8,12 @@
 
 ### ✅ Done
 
+#### 2026-12-25 — /taste "Out of reach": one imported brew failed every diary read
+- **Reported (owner, screenshot):** /taste says "Out of reach", one day after #670.
+- **Cause (production log):** `cannot delete from scalar`. #670 trims JSON keys in SQL; 1 of the 309 production brews stores `recommendation` as the JSON value `null` (an import shape) and Postgres refuses to delete a key from a scalar, so the WHOLE query failed. Broken from the #670 deploy (2026-12-24 ~10:40 Düsseldorf): /taste, the coach, the offline library; /recommend, the greeting and the chat's clock ran without server history, silently (`loadDiary` logs and returns []). No data was lost.
+- **Why the tests passed:** they seeded absent fields as SQL NULL only.
+- **Shipped:** `jsonb_typeof = 'object'` guard in `queryDiary`; `taste-count-e2e` seeds an import-shaped row (fails on the old query, passes on the new one); recommend-logs has a DIARY section (errors, JSON types per row, the query over every row).
+
 #### 2026-12-24 — count everything, bound the wait
 - **Asked (owner):** "Die Zähler können ja bis unendlich gehen aber die Auswirkungen beschränken, weil es sonst zu viel Delay gibt." After #669 the next silent cut-off was 400 brews (coach, /recommend, greeting, "last time"), and `/taste` + `/coffees` downloaded the whole diary to the phone.
 - **Shipped:** `loadDiary()` / `queryDiary()` = every brew, minus the fields only screens draw. /recommend, the coach's counted evidence, the greeting and the chat's clock (was 150, so it could differ from /recommend's) read it; "last time with this coffee" queries only that coffee's brews. The coach reads single brews line by line only for the newest 150 and is told so; its per-coffee pattern lists are capped at 20 rows. `/api/taste-stats` and `/api/coffees/brewable` compute on the server. `/taste` says so when it cannot load instead of "No data yet".

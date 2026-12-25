@@ -30,6 +30,37 @@ jobs:
   logs:
     runs-on: ubuntu-latest
     steps:
+      # Everything that counts or calculates reads the diary through ONE query
+      # (queryDiary). When it fails, /taste says "Out of reach" and /recommend
+      # silently runs without history, so this must be readable at a glance.
+      - name: Diary query (read-only)
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H ${{ secrets.DEPLOY_HOST }} >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key \
+              ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash <<'REMOTE'
+            set -uo pipefail
+            cd ${{ secrets.DEPLOY_PATH }} || exit 1
+            section() { printf '\n========== %s ==========\n' "$1"; }
+            section "DIARY — errors since the container started (none = good)"
+            docker compose logs --timestamps --no-color app 2>/dev/null </dev/null \
+              | grep -a -A 1 -E 'loadDiary error|\[taste-stats\]|cannot delete' \
+              | cut -c1-200 | tail -40 || echo "no matching lines"
+            section "DIARY — JSON type of recommendation / brew per row"
+            docker compose exec -T postgres psql -U brewlog -d brewlog -P pager=off -c "
+              SELECT COALESCE(jsonb_typeof(recommendation),'(sql null)') AS recommendation,
+                     COALESCE(jsonb_typeof(brew),'(sql null)') AS brew, count(*)
+              FROM sessions GROUP BY 1,2 ORDER BY 3 DESC;" </dev/null || echo "psql query failed"
+            section "DIARY — the app's own query over every row"
+            docker compose exec -T postgres psql -U brewlog -d brewlog -P pager=off -c "
+              SELECT count(*) AS brews, count(r) AS with_recommendation, count(b) AS with_brew, pg_size_pretty(sum(length(r::text)+length(b::text))) AS size FROM (
+                SELECT CASE WHEN jsonb_typeof(recommendation) = 'object' THEN recommendation - 'insights' - 'terrain' END AS r,
+                       CASE WHEN jsonb_typeof(brew) = 'object' THEN brew #- '{flowAnalysis,samples}' END AS b
+                FROM sessions) t;" </dev/null || echo "psql query failed"
+          REMOTE
+
       - name: Fetch recommend errors from the VPS
         run: |
           mkdir -p ~/.ssh
